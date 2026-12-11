@@ -1,0 +1,628 @@
+"""
+The data model: what a Door, Device, Camera and Project ARE, and what they can do.
+
+This file knows nothing about the terminal, files or PDFs. Keeping it separate means
+the same classes will work later in a GUI or web app without changes.
+
+NEW IDEA: CLASS ATTRIBUTES
+    An attribute set directly in the class body (not in __init__) is SHARED by every
+    object of that class. It's a good fit for things that are the same for all doors,
+    like the list of install stages:
+
+        class Door(InstallItem):
+            STAGES = DOOR_STAGES      # every Door uses this list
+
+    Inside a method you read it the usual way: self.STAGES
+    Python looks on the object first, then on its class, then on the parent class,
+    the same lookup rule as methods. So InstallItem's methods automatically use
+    whichever STAGES list belongs to the object's own class.
+
+NEW IDEA: SAVING OBJECTS (to_dict / from_dict)
+    json can only save dicts, lists, strings, numbers, True/False and None. It has no
+    idea what a Door is. So each class learns to turn itself INTO a dict, and to build
+    itself back FROM one:
+
+        door.to_dict()            -> {"item_id": "101", "location": "Level 1",
+                                      "stage": "Tested", "notes": [...], "devices": [...]}
+        Door.from_dict(that_dict) -> a brand-new Door with the same data
+
+NEW IDEA: @classmethod
+    from_dict has to MAKE a new object, so there's no object yet to call it on.
+    Instead, you call it on the CLASS:  Door.from_dict(data)
+
+        class Door(InstallItem):
+            @classmethod
+            def from_dict(cls, data):        # cls is the class (Door), like self is the object
+                door = cls(data["item_id"])  # cls(...) is the same as Door(...)
+                ...
+                return door
+
+    The @classmethod line above the def is a "decorator": it tells Python this method
+    receives the class (cls) instead of an object (self).
+
+NEW IDEA: @property  (step 3d)
+    A door device's location IS its door's location. Storing a copy on the device means
+    two copies that can drift apart. Instead, the device keeps a link to its Door object
+    and WORKS OUT its location every time you ask:
+
+        class Device(InstallItem):
+            @property
+            def location(self):          # a method...
+                return self.door.location
+
+        reader.location                  # ...used like a plain attribute: no ()
+
+    @property is a decorator, like @classmethod. Everything that already says
+    item.location (search, tables, details) keeps working without a single change.
+    A property with no "setter" is READ-ONLY: reader.location = "x" raises AttributeError.
+    That's what we want: to move a device, you change its door.
+
+NEW IDEA: a property SETTER  (step 6)
+    Some devices aren't on a door (duress buttons, tamper switches, alarm zone points).
+    They need their OWN location. A setter is the method that runs when you ASSIGN to a
+    property, so the property can decide what assigning means:
+
+        class Device(InstallItem):
+            @property
+            def location(self):              # runs for:  x = device.location
+                ...
+            @location.setter                 # same name, decorated with @<name>.setter
+            def location(self, value):       # runs for:  device.location = "Gate 3"
+                self._location = value
+
+    The value is stored in self._location. The leading _ is a Python habit that means
+    "internal: use the property, not this". It has to be a different name from the
+    property, or the setter would call itself forever (the recursion slip from step 3d).
+
+    The rule now reads: "a door device's location is its door; a loose device has its own."
+
+NEW IDEA: OVERRIDING a property  (step 7)
+    A subclass can replace a parent's property, exactly like it replaces a method:
+
+        class InstallItem:
+            @property
+            def name(self):              # every item: its name is its ID
+                return self.item_id
+
+        class Door(InstallItem):
+            @property
+            def name(self):              # but a Door can do better
+                ...                      # "260.3 - PHX53-CFS11X-303"
+
+    Code that says item.name (tables, the GUI later) doesn't care what kind of item it has.
+    Each item knows how to name itself. The ID stays the KEY (in dicts, imports, find);
+    the name is just for SHOWING.
+"""
+
+
+# Install stages, in order. Edit these to match how YOUR jobs are tracked:
+# every method below works from these lists, so nothing else needs to change.
+
+DOOR_STAGES = [
+    "Not started",
+    "Rough-in",           # back boxes, conduit, door prep
+    "Cable pulled",
+    "Devices mounted",    # reader, lock, contact, REX installed
+    "Terminated",         # field and panel terminations done
+    "Programmed",         # door added and configured in the access control system
+    "Tested",             # functional test: badge, lock, contact, REX, alarms
+    "Complete",           # punch list closed and accepted
+]
+
+DEVICE_STAGES = [
+    "Not started",
+    "Cable pulled",
+    "Mounted",
+    "Terminated",
+    "Programmed",
+    "Tested",
+    "Complete",
+]
+
+CAMERA_STAGES = [
+    "Not started",
+    "Cable pulled",
+    "Mounted",
+    "Terminated",
+    "Online",             # powered (PoE) and reachable on the network
+    "Configured",         # IP, name and settings set; added to the NVR/VMS
+    "Aimed & focused",    # field of view verified
+    "Tested",             # recording and viewing verified
+    "Complete",
+]
+
+
+class InstallItem:
+    """Anything that gets installed and moves through stages. Door, Device and
+    Camera all inherit from this, so write the shared behaviour ONCE, here.
+
+        door = Door("162.1.2", location="Level 1 - Sector A")
+        door.item_id            -> "162.1.2"
+        door.location           -> "Level 1 - Sector A"
+        door.stage              -> 0              (an index into self.STAGES)
+        door.notes              -> []
+        door.stage_name()       -> "Not started"
+        door.advance()          # move to the next stage
+        door.stage_name()       -> "Rough-in"
+        door.set_stage("Tested")
+        door.is_complete()      -> False
+        door.add_note("Frame wrong size, waiting on GC")
+        door.notes              -> ["Frame wrong size, waiting on GC"]
+        door.matches("sector a")  -> True     (search: case-insensitive)
+        str(door)               -> "162.1.2 (Level 1 - Sector A): Tested"
+    """
+
+    STAGES = ["Not started", "Complete"]   # placeholder: each subclass sets its own
+
+    def __init__(self, item_id, stage=0):
+        self.item_id = item_id
+        self.stage = stage
+        self.notes = []
+
+    def stage_name(self):
+        """Return the name of the current stage."""
+        return self.STAGES[self.stage]
+
+    def advance(self):
+        """Move to the next stage.
+        If already at the last stage, raise ValueError(f"{item_id} is already complete").
+        """
+        if self.is_complete():
+            raise ValueError(f"{self.item_id} is already complete")
+        self.stage += 1
+
+    def set_stage(self, stage_name):
+        """Jump straight to a stage by name, e.g. set_stage("Tested").
+        If the name isn't in self.STAGES, raise ValueError(f"unknown stage: {stage_name}").
+        Hint: lists have an .index(value) method.
+        """
+        if stage_name not in self.STAGES:
+            raise ValueError(f"unknown stage: {stage_name}")
+        self.stage = self.STAGES.index(stage_name)
+
+    def is_complete(self):
+        """True if the item is at the LAST stage."""
+        return self.stage == len(self.STAGES) - 1
+
+    def add_note(self, text):
+        self.notes.append(text)
+
+    def matches(self, text):
+        """True if `text` appears in the item_id or the location, ignoring case."""
+        return text.lower() in self.item_id.lower() or text.lower() in self.location.lower()
+
+    def __str__(self):
+        return f"{self.item_id} ({self.location}): {self.stage_name()}"
+
+    @property
+    def name(self):
+        """STEP 7. What to SHOW for this item. For most items that's just the ID:
+            Camera("0140").name  -> "0140"
+        Door overrides this (see Door.name).
+        """
+        return self.item_id
+
+    # ---------- saving and loading (step 2) ----------
+
+    def to_dict(self):
+        """Return the data that EVERY item has, as a plain dict:
+            {"item_id": "101", "location": "Level 1", "stage": "Tested", "notes": [...]}
+
+        Save the stage by NAME (stage_name()), not by number. If you ever insert a new
+        stage into one of the lists, every saved number would point at the wrong stage,
+        but a name still means the same thing.
+        Save a COPY of the notes: list(self.notes)
+        """
+        return {
+            "item_id": self.item_id,
+            "location": self.location,
+            "stage": self.stage_name(),
+            "notes": list(self.notes)
+        }
+
+    def restore_progress(self, data):
+        """Put a saved stage and notes back onto this item. Every from_dict calls this.
+            item.restore_progress({"stage": "Tested", "notes": ["a"], ...})
+            item.stage_name()  -> "Tested"
+            item.notes         -> ["a"]
+        Hint: you already wrote the method that sets a stage by name.
+        """
+        self.set_stage(data["stage"])
+        self.notes = list(data["notes"])
+
+    def details(self):
+        """Return a list of lines describing this item, for the "view item" screen:
+            ["ID: D101", "Type: Door", "Location: Main Lobby", "Stage: Rough-in (2 of 8)"]
+
+        - Type: the class's name. Hint: type(self).__name__  (same as ui.item_kind)
+        - Stage: the stage name, then which number it is out of how many, in brackets.
+          self.stage counts from 0, but people count from 1 (the set_item_stage lesson!)
+        Subclasses ADD their own lines on the end, using super(), like to_dict.
+        """
+        return [
+            f"ID: {self.item_id}",
+            f"Type: {type(self).__name__}",
+            f"Location: {self.location}",
+            f"Stage: {self.stage_name()} ({self.stage + 1} of {len(self.STAGES)})"
+        ]
+
+
+class Door(InstallItem):
+    """A door. It has its own stages, and a list of the devices on it.
+        door = Door("162.1.2", location="Level 1 - Sector A")
+        door.cad_id             -> ""        (STEP 7: optional, its ID in the CAD drawings)
+        door.devices            -> []
+        door.add_device(Device("050", "CARD READER"))     # also links the device to this door
+        len(door.devices)       -> 1
+    Hint: Door needs its own __init__ for `devices`. Remember super().
+
+    STEP 7: the CAD ID
+        door = Door("260.3", "Level 2", cad_id="PHX53-CFS11X-303")
+        door.cad_id             -> "PHX53-CFS11X-303"
+        door.name               -> "260.3 - PHX53-CFS11X-303"
+        Door("260.4").name      -> "260.4"                  (no CAD ID: just the number)
+        door.matches("cfs11x")  -> True                     (search looks in the CAD ID too)
+    """
+
+    STAGES = DOOR_STAGES
+
+    def __init__(self, door_number, location="", cad_id=""):
+        super().__init__(door_number)
+        self.location = location
+        self.devices = []
+        self.cad_id = cad_id          # its ID in the CAD drawings ("" if not known yet)
+
+    @property
+    def name(self):
+        """f"{number} - {cad_id}" if the door has a CAD ID, otherwise just the number.
+        Worked out every time, so it follows a renamed door or a CAD ID added later.
+        """
+        if self.cad_id:
+            return f"{self.item_id} - {self.cad_id}"
+        return self.item_id
+
+    def matches(self, text):
+        """Everything the parent's matches checks (super()), OR text is in the CAD ID."""
+        return super().matches(text) or text.lower() in self.cad_id.lower()
+
+    def add_device(self, device):
+        self.devices.append(device)
+        device.door = self
+
+    def to_dict(self):
+        """Everything InstallItem saves, PLUS "devices": a list of each device's to_dict().
+        Hint: start from super().to_dict(), add the key, return it.
+        """
+        data = super().to_dict()
+        data["cad_id"] = self.cad_id
+        data["devices"] = [device.to_dict() for device in self.devices]
+        return data
+
+
+    @classmethod
+    def from_dict(cls, data):
+        """Build a Door from a dict made by to_dict():
+        make the door, restore its progress, rebuild each device with
+        Device.from_dict(...) and add it, then return the door.
+        """
+        # Files saved before step 7 have no "cad_id", so .get() falls back to ""
+        door = cls(data["item_id"], data["location"], data.get("cad_id", ""))
+        door.restore_progress(data)
+        # rebuild devices
+        for device_data in data["devices"]:
+            door.add_device(Device.from_dict(device_data))
+        return door
+
+    def details(self):
+        """InstallItem's lines, plus one more:  "Devices: CR-101, DC-101"
+        or "Devices: none" if the door has no devices.
+        Step 7: a "CAD ID: ..." line ("CAD ID: none" if blank) comes before the Devices line.
+        Hint: ", ".join(list_of_strings) glues strings together with ", " between them.
+        """
+        lines = super().details()
+        lines.append(f"CAD ID: {self.cad_id or 'none'}")    # "" or "none" -> "none"
+        ids = [device.item_id for device in self.devices]
+        if ids:
+            lines.append(f"Devices: {', '.join(ids)}")
+        else:
+            lines.append("Devices: none")
+        return lines
+
+
+class Device(InstallItem):
+    """A device: card reader, lock, door contact, REX, sounder, duress button...
+        reader = Device("050", "CARD READER")
+        reader.device_type      -> "CARD READER"
+        reader.door             -> None              (not on a door yet)
+        door.add_device(reader)
+        reader.door             -> door              (the Door OBJECT, linked by add_device)
+        reader.location         -> door.location     (a @property: always the door's CURRENT location)
+        reader.door_number      -> door.item_id      (a @property: always the door's CURRENT ID)
+        Not on a door: reader.door_number is "", and reader.location is its OWN location
+        reader.matches("reader")  -> True    (also searches device_type)
+
+    STEP 6 (loose devices: ones that aren't on a door):
+        duress = Device("DB-01", "DURESS BUTTON")
+        duress.location                -> ""                 (nothing set yet)
+        duress.location = "Security office"                  (the setter below stores it)
+        duress.location                -> "Security office"
+        reader.location = "x"          -> raises ValueError(
+                                            "a door device's location is its door: edit door D101 instead")
+                                          (reader is on door D101)
+
+    For matches: reuse the parent's version with super().matches(text),
+    then ALSO check device_type.
+    """
+
+    STAGES = DEVICE_STAGES
+
+    def __init__(self, device_id, device_type):
+        super().__init__(device_id)
+        self.device_type = device_type
+        self.door = None
+        self._location = "" # STEP 6: add  self._location = ""  here (a loose device's own location)
+
+    @property
+    def location(self):
+        # STEP 6: not on a door -> return self._location instead of ""
+        if self.door is None:
+            return self._location
+        return self.door.location
+
+    @location.setter
+    def location(self, value):
+        """STEP 6. Runs for  device.location = value.
+        - On a door: raise ValueError(f"a door device's location is its door: edit door {self.door_number} instead")
+        - Otherwise: store value in self._location.
+        """
+        if self.door is not None:
+            raise ValueError(f"a door device's location is its door: edit door {self.door_number} instead")
+        self._location = value
+
+    @property
+    def door_number(self):
+        if self.door is None:
+            return ""
+        return self.door.item_id
+
+    def matches(self, text):
+        return super().matches(text) or text.lower() in self.device_type.lower()
+
+    def to_dict(self):
+        """Everything InstallItem saves, PLUS "device_type".
+        STEP 6: only delete "location" when the device is ON a door. A loose device has
+        its own location, so it must be saved.
+        """
+        data = super().to_dict()
+        if self.door is not None:
+            del data["location"]
+        data["device_type"] = self.device_type
+        return data
+
+    @classmethod
+    def from_dict(cls, data):
+        device = cls(data["item_id"], data["device_type"])
+        device.location = data.get("location", "")
+        device.restore_progress(data)
+        return device
+
+    def details(self):
+        """InstallItem's lines, plus:  "Device type: Card reader"  and  "Door: D101".
+        Step 7: shows the door's NAME, so you see its CAD ID too: "Door: 260.3 - PHX53-CFS11X-303".
+        A loose device has no door: "Door: " with nothing after it.
+        """
+        lines = super().details()
+        lines.append(f"Device type: {self.device_type}")
+        door_name = self.door.name if self.door is not None else ""
+        lines.append(f"Door: {door_name}")
+        return lines
+
+
+class Camera(InstallItem):
+    """A camera.
+        cam = Camera("0140", camera_type="KBW", location="Data Hall 01",
+                     switch="DH01.01.1.R1", mount_height="7' - 10\"")
+        cam.camera_type         -> "KBW"
+        cam.switch              -> "DH01.01.1.R1"
+        cam.mount_height        -> "7' - 10\""
+        cam.matches("kbw")      -> True    (also searches camera_type)
+    """
+
+    STAGES = CAMERA_STAGES
+
+    def __init__(self, camera_id, camera_type="", location="", switch="", mount_height=""):
+        super().__init__(camera_id)
+        self.location = location
+        self.camera_type = camera_type
+        self.switch = switch
+        self.mount_height = mount_height
+
+    def matches(self, text):
+        return super().matches(text) or text.lower() in self.camera_type.lower()
+
+    def to_dict(self):
+        """Everything InstallItem saves, PLUS "camera_type", "switch" and "mount_height"."""
+        data = super().to_dict()
+        data["camera_type"] = self.camera_type
+        data["switch"] = self.switch
+        data["mount_height"] = self.mount_height
+        return data
+
+    @classmethod
+    def from_dict(cls, data):
+        camera = cls(data["item_id"], data["camera_type"], data["location"], data["switch"], data["mount_height"])
+        camera.restore_progress(data)
+        return camera
+
+    def details(self):
+        """InstallItem's lines, plus:  "Camera type: Dome", "Switch: SW-1", "Mount height: 12 ft"."""
+        lines = super().details()
+        lines.append(f"Camera type: {self.camera_type}")
+        lines.append(f"Switch: {self.switch}")
+        lines.append(f"Mount height: {self.mount_height}")
+        return lines
+
+
+class Project:
+    """A job: a name, plus its doors, its loose devices (step 6) and its cameras.
+    Doors and cameras are stored in DICTS keyed by their id, so you can find
+    one instantly: project.doors["162.1.2"]
+
+        job = Project("PHX53")
+        job.add_door(Door("162.1.2"))
+        job.add_door(Door("162.1.2"))   -> raises ValueError("door 162.1.2 already exists")
+        job.delete_door("999")          -> raises ValueError("no door 999")
+        job.add_camera(Camera("0140"))  # same rules for cameras:
+                                        #   "camera 0140 already exists" / "no camera 0140"
+        job.add_device(Device("DB-01", "DURESS BUTTON"))   # STEP 6: a loose device, same rules:
+                                        #   "device DB-01 already exists" / "no device DB-01"
+        job.all_items()     -> every door, every device on every door, every loose device
+                               (step 6), and every camera
+        job.search("reader") -> the items whose matches("reader") is True
+        job.progress()      -> percent of all_items() that are complete, rounded to 1 decimal
+                               (0.0 if the project has no items yet)
+    """
+
+    def __init__(self, name):
+        self.name = name
+        self.doors = {}
+        self.cameras = {}
+        self.devices = {}# STEP 6: add  self.devices = {}  for loose devices (keyed by item_id, like the others)
+
+    def add_door(self, door):
+        if door.item_id in self.doors:
+            raise ValueError(f"door {door.item_id} already exists")
+        self.doors[door.item_id] = door
+
+    def delete_door(self, door_number):
+        if door_number not in self.doors:
+            raise ValueError(f"no door {door_number}")
+        del self.doors[door_number]
+
+    def add_camera(self, camera):
+        if camera.item_id in self.cameras:
+            raise ValueError(f"camera {camera.item_id} already exists")
+        self.cameras[camera.item_id] = camera
+
+    def delete_camera(self, camera_id):
+        if camera_id not in self.cameras:
+            raise ValueError(f"no camera {camera_id}")
+        del self.cameras[camera_id]
+
+    def add_device(self, device):
+        """STEP 6. Add a LOOSE device (not on a door) to self.devices.
+        Taken ID -> raise ValueError(f"device {device.item_id} already exists").
+        Hint: copy add_camera's pattern.
+        """
+        if device.item_id in self.devices:
+            raise ValueError(f"device {device.item_id} already exists")
+        self.devices[device.item_id] = device
+
+    def delete_device(self, device_id):
+        """STEP 6. Remove a loose device. Missing -> raise ValueError(f"no device {device_id}")."""
+        if device_id not in self.devices:
+            raise ValueError(f"no device {device_id}")
+        del self.devices[device_id]
+
+    def rename_device(self, old_id, new_id):
+        """STEP 6. Same as rename_camera, for loose devices.
+        - No device old_id   -> raise ValueError(f"no device {old_id}")
+        - new_id is taken    -> raise ValueError(f"device {new_id} already exists")
+        """
+        if old_id not in self.devices:
+            raise ValueError(f"no device {old_id}")
+        if new_id in self.devices:
+            raise ValueError(f"device {new_id} already exists")
+        device = self.devices.pop(old_id)
+        device.item_id = new_id
+        self.devices[device.item_id] = device
+
+    def rename_door(self, old_number, new_number):
+        """Change a door's number. Its devices must follow it.
+
+        - No door old_number   -> raise ValueError(f"no door {old_number}")
+        - new_number is taken  -> raise ValueError(f"door {new_number} already exists")
+        Otherwise:
+        1. Take the door OUT of self.doors.  Hint: self.doors.pop(key) removes the key
+           AND returns its value, in one step.
+        2. Change its item_id.
+        3. (Step 3d: no longer needed. Devices read door_number from their door, so delete
+           your loop that updated it. It would now crash: door_number is read-only.)
+        4. Put it back in self.doors under the NEW key.
+        Why not just change door.item_id? The dict key would still be the old number, so
+        project.doors["NEW"] wouldn't find it, and saving/loading would get out of step.
+        """
+        if old_number not in self.doors:
+            raise ValueError(f"no door {old_number}")
+        if new_number in self.doors:
+            raise ValueError(f"door {new_number} already exists")
+        door = self.doors.pop(old_number)
+        door.item_id = new_number
+        self.doors[door.item_id] = door
+
+    def rename_camera(self, old_id, new_id):
+        """Same idea as rename_door, for cameras (no devices to update).
+        - No camera old_id   -> raise ValueError(f"no camera {old_id}")
+        - new_id is taken    -> raise ValueError(f"camera {new_id} already exists")
+        """
+        if old_id not in self.cameras:
+            raise ValueError(f"no camera {old_id}")
+        if new_id in self.cameras:
+            raise ValueError(f"camera {new_id} already exists")
+        camera = self.cameras.pop(old_id)
+        camera.item_id = new_id
+        self.cameras[camera.item_id] = camera
+
+    def all_items(self):
+        """Return all doors with their devices and all cameras
+        STEP 6: add the loose devices AFTER the doors loop and BEFORE the cameras.
+        """
+        items = []
+        for door in self.doors.values():
+            items.append(door)
+            items.extend(door.devices)
+        items.extend(self.devices.values())
+        items.extend(self.cameras.values())
+        return items
+    
+    def search(self, text):
+        """Return every door, device and cameras that match the search text"""
+        return [item for item in self.all_items() if item.matches(text)]
+
+    def progress(self):
+        """Return the percent if items that are complete rounded 1 decimal place"""
+        items = self.all_items()
+        if not items:
+            return 0.0
+
+        done = sum(item.is_complete() for item in items)
+        return round(done / len(items) * 100, 1)
+
+    def to_dict(self):
+        """{"name": "PHX53", "doors": [door dicts...], "cameras": [camera dicts...]}
+        Use LISTS of dicts here: each dict already holds its own item_id.
+        Hint: a comprehension over self.doors.values(), and the same for cameras.
+        STEP 6: add a "devices" list (the loose devices), between "doors" and "cameras".
+        """
+        return {
+            "name": self.name,
+            "doors": [door.to_dict() for door in self.doors.values()],
+            "devices": [device.to_dict() for device in self.devices.values()],
+            "cameras": [camera.to_dict() for camera in self.cameras.values()]
+        }
+
+    @classmethod
+    def from_dict(cls, data):
+        """Build a Project back: make it, then add_door(Door.from_dict(...)) for each
+        saved door, and add_camera(Camera.from_dict(...)) for each saved camera.
+        STEP 6: and add_device(Device.from_dict(...)) for each saved loose device.
+        Files saved before step 6 have no "devices" key: loop over  data.get("devices", [])
+        """
+        project = cls(data["name"])
+        for door_data in data["doors"]:
+            project.add_door(Door.from_dict(door_data))
+        for device_data in data.get("devices", []):
+            project.add_device(Device.from_dict(device_data))
+        for camera_data in data["cameras"]:
+            project.add_camera(Camera.from_dict(camera_data))
+        return project

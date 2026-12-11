@@ -1,0 +1,9 @@
+# Job data and drawings are client-confidential: never commit or share them.
+data/
+*.pdf
+
+# Python and editor clutter
+.venv/
+__pycache__/
+*.pyc
+.vscode/

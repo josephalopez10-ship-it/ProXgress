@@ -1,0 +1,178 @@
+"""Reports and export: progress by type, stage breakdowns, and a CSV file for Excel.
+
+THE BIG PICTURE
+    show_report (in main.py) prints two kinds of table:
+
+        Progress by type                     Door stages
+        Type    Done  Total  Percent         Stage            Count
+        Door    1     2      50.0%           Not started      0
+        Device  0     2      0.0%            Rough-in         1
+        Camera  1     1      100.0%          ...
+
+    export_report (in main.py) writes every item to a .csv file. A CSV ("comma separated
+    values") file is plain text that Excel, LibreOffice and Google Sheets open as a spreadsheet:
+
+        ID,Type,Location,Door,Stage,Complete,Notes
+        D101,Door,Main Lobby,,Complete,yes,
+        CR-101,Device,Main Lobby,D101,Not started,no,needs a new back box
+
+    Like ui.py, these functions take values and RETURN results. They never print or ask questions.
+    main.py does that part. Same reason as before: the checks can test them.
+
+NEW IDEA: the csv module
+    Python's csv module writes rows for you, and adds quote marks when a value contains
+    a comma (like "Lobby, east side"). Don't try to join values with "," yourself.
+
+        import csv
+        with open(path, "w", newline="") as f:     # newline="" stops blank lines on Windows
+            writer = csv.writer(f)
+            writer.writerow(["ID", "Type"])        # one list -> one line of the file
+            writer.writerow(["D101", "Door"])
+
+NEW IDEA: isinstance
+    isinstance(item, Device) is True if item is a Device. It also works for subclasses:
+    isinstance(door, InstallItem) is True, because a Door IS an InstallItem.
+
+NEW IDEA: a dict as a lookup table of classes
+    KINDS maps each type name to its class, so you can get that class's stage list:
+        KINDS["Camera"].STAGES   -> the CAMERA_STAGES list
+    It also fixes the order the report lists the types in: Door, Device, Camera.
+
+Run the checks from the ProXgress folder:  python check_reports.py
+CONFIDENTIAL: exports of real jobs go in data/exports/, which git ignores. Don't share them.
+"""
+
+import csv
+
+from rich.table import Table
+
+from proxgress.models import Camera, Device, Door
+from proxgress.storage import DATA_DIR
+from proxgress.ui import item_kind
+
+KINDS = {"Door": Door, "Device": Device, "Camera": Camera}
+
+CSV_HEADER = ["ID", "CAD ID", "Type", "Location", "Door", "Stage", "Complete", "Notes"]
+# STEP 7: add "CAD ID" as the 2nd column (right after "ID"). Then item_row needs 8 values.
+
+EXPORT_DIR = DATA_DIR / "exports"     # inside data/, so git never uploads an export
+
+
+def items_of_kind(items, kind):
+    """Return a list of only the items of that kind ("Door", "Device" or "Camera"), in the same order.
+
+        items_of_kind(project.all_items(), "Door")   -> [D101, D102]
+    Hint: a list comprehension with an if, and item_kind() from ui.py.
+    """
+    return [item for item in items if item_kind(item) == kind]
+
+
+def stage_counts(items, stages):
+    """Return a dict: every stage name in stages -> how many of the items are at that stage.
+
+    Every stage is in the dict, in order, even when its count is 0:
+        stage_counts([door1, door2], DOOR_STAGES)
+            -> {"Not started": 0, "Rough-in": 1, "Cable pulled": 0, ..., "Complete": 1}
+    Hint: start with every count at 0 (a dict comprehension), then loop over the items
+          and add 1 to the count for item.stage_name().
+    """
+    counts = {stage: 0 for stage in stages}
+    for item in items:
+        counts[item.stage_name()] += 1
+    return counts
+
+
+def kind_progress(items):
+    """Return a list of tuples, one per type that HAS items, in KINDS order:
+        (kind, done, total, percent)
+
+        kind_progress(project.all_items())
+            -> [("Door", 1, 2, 50.0), ("Device", 0, 2, 0.0), ("Camera", 1, 1, 100.0)]
+
+    - done = how many of that kind are complete. total = how many of that kind there are.
+    - percent = done / total * 100, rounded to 1 decimal place (like Project.progress).
+    - Skip a type with no items, so you never divide by zero.
+    Hint: loop over KINDS (a loop over a dict gives its keys) and use items_of_kind().
+    """
+    result = []
+    for kind in KINDS:
+        group = items_of_kind(items, kind)
+        if not group:
+            continue
+        done = sum(item.is_complete() for item in group)
+        total = len(group)
+        result.append((kind, done, total, round(done / total * 100, 1)))
+    return result
+
+
+def item_row(item):
+    """Return one row for the CSV file: a list of 7 strings, matching CSV_HEADER.
+    STEP 7: now 8. The 2nd value is the door's cad_id for a Door, "" for anything else
+            (same isinstance idea as the Door column).
+
+        ID         item.item_id
+        Type       item_kind(item)
+        Location   item.location
+        Door       the device's door_number for a Device, "" for anything else
+        Stage      item.stage_name()
+        Complete   "yes" or "no"
+        Notes      all the notes joined with " | "   ("" if there are none)
+
+        item_row(reader) -> ["CR-101", "Device", "Main Lobby", "D101", "Not started", "no", ""]
+    Hint: isinstance(item, Device), and " | ".join(...) works on an empty list too.
+    """
+    
+    name = item.item_id
+    type_kind = item_kind(item)
+    location = item.location
+    door = item.door_number if isinstance(item, Device) else ""
+    stage = item.stage_name()
+    complete = "yes" if item.is_complete() else "no"
+    notes = " | ".join(item.notes)
+    cad = item.cad_id if isinstance(item, Door) else ""
+    row = [name, cad, type_kind, location, door, stage, complete, notes]
+    return row
+
+
+def export_csv(items, path):
+    """Write CSV_HEADER, then one item_row per item, to the file at path.
+    Return how many items were written (not counting the header).
+    See "NEW IDEA: the csv module" at the top of this file.
+    """
+    with open(path, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(CSV_HEADER)
+        for item in items:
+            writer.writerow(item_row(item))
+    return len(items)
+
+
+def progress_table(items):
+    """Return a rich Table titled "Progress by type", with columns
+    "Type", "Done", "Total", "Percent", and one row per tuple from kind_progress(items).
+
+    Every value in add_row must be a str: str(done), and percent shown as f"{percent}%".
+    """
+    table = Table(title="Progress by type")
+    for header in ["Type", "Done", "Total", "Percent"]:
+        table.add_column(header)
+
+    for kind, done, total, percent in kind_progress(items):
+        table.add_row(kind, str(done), str(total), f"{percent}%")
+    return table
+
+
+def stages_table(items, kind):
+    """Return a rich Table titled f"{kind} stages", with columns "Stage" and "Count".
+
+    One row per stage of that kind, in order, using stage_counts() on just that kind's items
+    and KINDS[kind].STAGES for the stage list.
+    Hint: for stage, count in counts.items():
+    """
+    table = Table(title=f"{kind} stages")
+    for header in ["Stage", "Count"]:
+        table.add_column(header)
+    counts = stage_counts(items_of_kind(items, kind), KINDS[kind].STAGES)
+    for stage, count in counts.items():
+        table.add_row(stage, str(count))
+    return table

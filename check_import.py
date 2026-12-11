@@ -1,0 +1,202 @@
+"""Checks for proxgress/importer.py.   Run from the ProXgress folder:  python check_import.py
+
+Uses MADE-UP rows only, and builds its own tiny test PDF in a temporary folder.
+Real drawings are never read here.
+"""
+
+import tempfile
+from pathlib import Path
+
+from fake_pdf import make_test_pdf
+from proxgress import importer
+from proxgress.models import Camera, Door, Project
+
+
+def check(name, get_result, expected):
+    try:
+        got = get_result()
+    except Exception as e:
+        print(f"[FAIL] {name}\n        crashed with {type(e).__name__}: {e}")
+        return
+    status = "PASS" if got == expected else "FAIL"
+    print(f"[{status}] {name}")
+    if status == "FAIL":
+        print(f"        expected: {expected!r}\n        got:      {got!r}")
+
+
+# ---- made-up schedule rows (same column layout as real riser schedules) ----
+TITLE = ["SECURITY RISER SCHEDULE - ACCESS CONTROL - IDF2", None, None, None, None, None,
+         None, None, None, None, None, None, None, None]
+HEADER = ["SYSTEM", "BLDG", "HEAD END\nLOC", "LISC LOC", "PANEL LOC", "DOOR #", "DEVICE TYPE",
+          "DOOR TYPE", "DEVICE ID", "CABLE TYPE", "DETAIL SHEET", "DETAIL #", "NOTES", ""]
+AC_READER = ["ACCESS CONTROL", "TST1", "MDF", "MDF.E1", "IDF2", "D101", "CARD READER",
+             "X1", "017", "2C", "Z-9", "1", "", ""]
+AC_IRIS = ["ACCESS CONTROL", "TST1", "MDF", "MDF.E1", "IDF2", "D101", "IRIS READER",
+           "X2", "018", "2D", "Z-9", "2", "", ""]
+AC_NO_DOOR = ["ACCESS CONTROL", "TST1", "MDF", "MDF.E1", "IDF2", "N/A", "CARD READER",
+              "X3", "019", "2C", "Z-9", "3", "", ""]
+AL_CONTACT = ["ALARM", "TST1", "MDF", "MDF.E1", "IDF2", "LNL-1100-1", "D101", "DOOR CONTACT",
+              "X", "004", "C", "Z-9", "4", "", ""]
+AL_GATE = ["ALARM", "TST1", "MDF", "MDF.E1", "IDF2", "LNL-1100-1", "G1", "DOOR CONTACT",
+           "X", "005", "C", "Z-9", "4", "", ""]
+AL_SOUNDER = ["ALARM", "TST1", "MDF", "MDF.E1", "IDF2", "LNL-1200-1", "D101", "ALARM SOUNDER",
+              "X", "004", "D", "Z-9", "5", "", ""]          # same 004, different board
+AL_NO_DOOR = ["ALARM", "TST1", "MDF", "MDF.E1", "IDF2", "LNL-1100-1", "N/A", "POWER FAIL",
+              "X", "050", "C", "Z-9", "6", "", ""]
+CAM_DOME = ["VIDEO", "TST1", "NVR1", "1", "IDF2", "SW-IDF2-01", "DOME", "0101", "J", "Z-9",
+            "7", "9' - 6\"", "", ""]
+CAM_BULLET = ["VIDEO", "TST1", "NVR1", "1", "IDF2", "SW-IDF2-02", "BULLET", "0102", "J", "Z-9",
+              "7", "12' - 0\"", ""]                         # one column shorter: still fine
+
+ALL_ROWS = [TITLE, HEADER, AC_READER, AC_IRIS, AC_NO_DOOR, AL_CONTACT, AL_GATE, AL_SOUNDER,
+            AL_NO_DOOR, CAM_DOME, CAM_BULLET, AC_READER]   # AC_READER twice: a duplicate
+
+
+def imported(rows=ALL_ROWS, project=None):
+    """Run import_rows on a project (a fresh one by default). Returns (project, report)."""
+    project = project or Project("TEST")
+    report = importer.import_rows(project, rows)
+    return project, report
+
+
+print("--- clean ---")
+check("None -> empty string", lambda: importer.clean(None), "")
+check("strips spaces", lambda: importer.clean("  D101 "), "D101")
+check("newline -> space", lambda: importer.clean("HEAD END\nLOC"), "HEAD END LOC")
+check("already clean", lambda: importer.clean("CARD READER"), "CARD READER")
+
+print("\n--- parse_row ---")
+check("access control row", lambda: importer.parse_row(AC_READER),
+      {"system": "ACCESS CONTROL", "door": "D101", "device_type": "CARD READER", "device_id": "017"})
+check("alarm row", lambda: importer.parse_row(AL_CONTACT),
+      {"system": "ALARM", "board": "LNL-1100-1", "door": "D101", "device_type": "DOOR CONTACT",
+       "device_id": "004"})
+check("video row", lambda: importer.parse_row(CAM_DOME),
+      {"system": "VIDEO", "switch": "SW-IDF2-01", "camera_type": "DOME", "camera_id": "0101",
+       "mount_height": "9' - 6\""})
+check("header row -> None", lambda: importer.parse_row(HEADER), None)
+check("title row -> None", lambda: importer.parse_row(TITLE), None)
+check("first cell empty -> None", lambda: importer.parse_row([None, "x", "y"]), None)
+check("empty row -> None", lambda: importer.parse_row([]), None)
+check("cells get cleaned", lambda: importer.parse_row([" VIDEO ", "", "", "", "", " SW-1 ", "DOME",
+      "0103\n", "", "", "", "10'", "", ""])["camera_id"], "0103")
+check("short row -> missing fields are empty", lambda: importer.parse_row(["VIDEO", "TST1"]),
+      {"system": "VIDEO", "switch": "", "camera_type": "", "camera_id": "", "mount_height": ""})
+
+print("\n--- device_item_id ---")
+check("access control", lambda: importer.device_item_id(importer.parse_row(AC_READER)), "AC-017")
+check("alarm", lambda: importer.device_item_id(importer.parse_row(AL_CONTACT)), "LNL-1100-1/004")
+check("same alarm number, other board", lambda: importer.device_item_id(importer.parse_row(AL_SOUNDER)),
+      "LNL-1200-1/004")
+
+print("\n--- import_rows ---")
+check("doors added (D101, and G1 from the alarm schedule)", lambda: imported()[1]["doors_added"], 2)
+check("devices added (5 on doors + 2 loose, step 6)", lambda: imported()[1]["devices_added"], 7)
+check("cameras added", lambda: imported()[1]["cameras_added"], 2)
+check("duplicates", lambda: imported()[1]["duplicates"], ["AC-017"])
+check("not on a door", lambda: imported()[1]["not_on_a_door"],
+      ["AC-019 CARD READER", "LNL-1100-1/050 POWER FAIL"])
+check("ignored (title + header)", lambda: imported()[1]["ignored"], 2)
+check("step 6: no-door rows become loose devices", lambda: list(imported()[0].devices),
+      ["AC-019", "LNL-1100-1/050"])
+check("step 6: loose device type kept, no location, no door",
+      lambda: (lambda d: (d.device_type, d.location, d.door_number))(imported()[0].devices["LNL-1100-1/050"]),
+      ("POWER FAIL", "", ""))
+check("door D101 got its 4 devices", lambda: [d.item_id for d in imported()[0].doors["D101"].devices],
+      ["AC-017", "AC-018", "LNL-1100-1/004", "LNL-1200-1/004"])
+check("devices are linked to their door", lambda: imported()[0].doors["G1"].devices[0].door_number, "G1")
+check("device type kept", lambda: imported()[0].doors["D101"].devices[1].device_type, "IRIS READER")
+check("camera fields", lambda: (lambda c: (c.camera_type, c.switch, c.mount_height))(
+      imported()[0].cameras["0101"]), ("DOME", "SW-IDF2-01", "9' - 6\""))
+
+def existing_door_kept():
+    project = Project("TEST")
+    project.add_door(Door("D101", "Main Lobby"))
+    project, report = imported(project=project)
+    return report["doors_added"], project.doors["D101"].location, len(project.doors["D101"].devices)
+check("existing door is reused, not replaced", existing_door_kept, (1, "Main Lobby", 4))
+
+def existing_camera():
+    project = Project("TEST")
+    project.add_camera(Camera("0101", "DOME"))
+    return imported(project=project)[1]["duplicates"]
+check("item already in the project -> duplicate", existing_camera, ["0101", "AC-017"])
+
+def import_twice():
+    project, _ = imported()
+    _, report = imported(project=project)
+    return (report["doors_added"], report["devices_added"], report["cameras_added"],
+            len(report["duplicates"]))
+check("importing the same rows twice adds nothing", import_twice, (0, 0, 0, 10))
+
+def loose_repeat():
+    project, report = imported(rows=[AL_NO_DOOR, AL_NO_DOOR])
+    return report["devices_added"], report["duplicates"], list(project.devices)
+check("step 6: a repeated loose row is a duplicate", loose_repeat,
+      (1, ["LNL-1100-1/050"], ["LNL-1100-1/050"]))
+check("empty list -> empty report", lambda: imported(rows=[])[1],
+      {"doors_added": 0, "devices_added": 0, "cameras_added": 0, "duplicates": [],
+       "not_on_a_door": [], "ignored": 0})
+
+print("\n--- read_pdf_rows (made-up test PDF) ---")
+with tempfile.TemporaryDirectory() as tmp:
+    pdf_path = Path(tmp) / "test_schedule.pdf"
+    # page 1: access + alarm rows, page 2: no table (a floor plan), page 3: a camera row
+    make_test_pdf(pdf_path, [[HEADER, AC_READER, AL_CONTACT], [], [HEADER, CAM_DOME + [""]]])
+    check("returns only the data rows", lambda: [importer.clean(r[0]) for r in importer.read_pdf_rows(pdf_path)],
+          ["ACCESS CONTROL", "ALARM", "VIDEO"])
+    check("cells come through intact", lambda: [importer.clean(c) for c in importer.read_pdf_rows(pdf_path)[0]],
+          AC_READER)
+    check("rows work with import_rows", lambda: importer.import_rows(Project("T"), importer.read_pdf_rows(pdf_path))
+          ["devices_added"], 2)
+
+    print("\n--- read_pdf_rows with pages (step 4c) ---")
+    check("pages=None reads every page", lambda: len(importer.read_pdf_rows(pdf_path, None)), 3)
+    check("only page 3", lambda: [importer.clean(r[0]) for r in importer.read_pdf_rows(pdf_path, [3])], ["VIDEO"])
+    check("pages 1 and 2", lambda: [importer.clean(r[0]) for r in importer.read_pdf_rows(pdf_path, [1, 2])],
+          ["ACCESS CONTROL", "ALARM"])
+
+    def page_too_big():
+        try:
+            importer.read_pdf_rows(pdf_path, [4])
+        except ValueError as e:
+            return str(e)
+        return "no error"
+    check("page past the end -> ValueError", page_too_big, "no page 4: the PDF has 3 pages")
+
+def missing_file():
+    try:
+        importer.read_pdf_rows("no_such_file.pdf")
+    except FileNotFoundError:
+        return "FileNotFoundError"
+    except Exception as e:
+        return type(e).__name__
+    return "no error"
+check("missing file -> FileNotFoundError", missing_file, "FileNotFoundError")
+
+print("\n--- parse_page_range (step 4c) ---")
+check("empty -> None (all pages)", lambda: importer.parse_page_range(""), None)
+check("spaces only -> None", lambda: importer.parse_page_range("   "), None)
+check("one page", lambda: importer.parse_page_range("75"), [75])
+check("a range", lambda: importer.parse_page_range("73-77"), [73, 74, 75, 76, 77])
+check("ranges and pages mixed", lambda: importer.parse_page_range("73-75, 80, 90-91"), [73, 74, 75, 80, 90, 91])
+check("spaces allowed", lambda: importer.parse_page_range(" 73 - 75 ,80 "), [73, 74, 75, 80])
+check("sorted, no repeats", lambda: importer.parse_page_range("80, 73-75, 74"), [73, 74, 75, 80])
+
+def bad(text):
+    try:
+        importer.parse_page_range(text)
+    except ValueError as e:
+        return str(e)
+    return "no error"
+check("letters -> ValueError", lambda: bad("abc"), "bad page range: abc")
+check("backwards range -> ValueError", lambda: bad("90-73"), "bad page range: 90-73")
+check("page 0 -> ValueError", lambda: bad("0-5"), "bad page range: 0-5")
+
+print("\n--- format_report ---")
+check("report lines", lambda: importer.format_report(imported()[1]),
+      ["Doors added: 2", "Devices added: 7", "Cameras added: 2", "Duplicates skipped: 1",
+       "Added without a door: 2", "  AC-019 CARD READER", "  LNL-1100-1/050 POWER FAIL"])
+check("nothing skipped -> no extra lines", lambda: importer.format_report(imported(rows=[CAM_DOME])[1]),
+      ["Doors added: 0", "Devices added: 0", "Cameras added: 1", "Duplicates skipped: 0",
+       "Added without a door: 0"])
