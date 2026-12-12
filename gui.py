@@ -93,20 +93,28 @@ SHOW_LIMIT = 200    # the most rows the Items page draws at once (a big job has 
 
 class ProXgressApp:
     def __init__(self, page, folder=storage.DATA_DIR):
-        self.page = page
-        self.folder = folder
-        self.project = None
+        # Runs ONCE when the app starts: set up the window, build the parts that never go away
+        # (the side menu and the content area), then show the first page.
+        # self.<name> is the app's memory: every handler can read and change it later.
+        self.page = page            # the window itself
+        self.folder = folder        # where the project files are (the checks pass a test folder)
+        self.project = None         # the open Project, or None before one is opened
         self.search_text = ""       # step 8c: what's typed in the Items search box
         self.filter = "All"         # step 8c: which filter chip is selected
 
+        # Window settings. The two themes are colour sets from theme.py; theme_mode picks one.
         page.title = "ProXgress"
         page.theme = theme.light_theme()
         page.dark_theme = theme.dark_theme()
         page.theme_mode = ft.ThemeMode.LIGHT
-        page.padding = 0
+        page.padding = 0            # no gap round the window's edge: the menu touches the side
 
+        # The moon/sun button. Kept on self so toggle_theme can change its icon later.
+        # on_click=self.toggle_theme (no brackets): "call this method when it's clicked".
         self.theme_button = ft.IconButton(icon=ft.Icons.DARK_MODE, tooltip="Dark mode",
                                           on_click=self.toggle_theme)
+        # The side menu. selected_index is which entry is highlighted (0 = Projects).
+        # destinations = its entries; leading = what's above them (the logo); trailing = below them.
         self.rail = ft.NavigationRail(
             selected_index=0,
             label_type=ft.NavigationRailLabelType.ALL,
@@ -120,17 +128,23 @@ class ProXgressApp:
                 ft.NavigationRailDestination(icon=ft.Icons.LIST_ALT_OUTLINED, selected_icon=ft.Icons.LIST_ALT,
                                              label="Items"),
             ],
-            on_change=self.on_nav_change,
+            on_change=self.on_nav_change,      # runs when you click an entry
         )
+        # The big area on the right. Each show_... method swaps what's inside it.
         self.content = ft.Container(expand=True, padding=24)
+        # Put it all in the window: menu | thin line | content, side by side in a Row.
         page.add(ft.Row([self.rail, ft.VerticalDivider(width=1), self.content], expand=True))
-        self.show_projects()
+        self.show_projects()        # the first page you see
 
     def set_content(self, *controls):
+        # Replace what's in the content area with these controls, stacked in a Column that
+        # scrolls if they don't fit, then redraw. Most pages use this.
         self.content.content = ft.Column(list(controls), spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
         self.page.update()
 
     def on_nav_change(self, e):
+        # The rail has already updated selected_index when this runs. Use it to pick which
+        # show_ method to call: a list of methods (no brackets), then [index]() calls one.
         pages = [self.show_projects, self.show_dashboard, self.show_items]
         pages[self.rail.selected_index]()
 
@@ -143,6 +157,7 @@ class ProXgressApp:
                          tooltip "Dark mode"
         Then self.page.update().  The button is self.theme_button (.icon and .tooltip).
         """
+        # The button shows what a click will switch TO: a sun while dark, a moon while light.
         if self.page.theme_mode == ft.ThemeMode.LIGHT:
             self.page.theme_mode = ft.ThemeMode.DARK
             self.theme_button.icon = ft.Icons.LIGHT_MODE
@@ -152,18 +167,22 @@ class ProXgressApp:
             self.theme_button.icon = ft.Icons.DARK_MODE
             self.theme_button.tooltip = "Dark mode"
 
-        self.page.update()
+        self.page.update()          # nothing on screen changes until this
 
 
     # ---------- Projects page ----------
     def show_projects(self):
         names = storage.list_projects(self.folder)
+        # The title on the left, the New project button on the right (SPACE_BETWEEN pushes
+        # them to opposite ends of the Row).
         header = ft.Row([ft.Text("Projects", size=28, weight=ft.FontWeight.BOLD),
                          ft.FilledButton("New project", icon=ft.Icons.ADD, on_click=self.new_project_dialog)],
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
         if not names:
             self.set_content(header, ft.Text("No projects yet. Click New project to start one."))
             return
+        # One tile per project. The * unpacks the list, so set_content gets each tile
+        # as its own argument (header, tile1, tile2, ...) instead of one list.
         self.set_content(header, *[self.project_tile(name) for name in names])
 
     def project_tile(self, name):
@@ -185,7 +204,7 @@ class ProXgressApp:
             leading=ft.Icon(ft.Icons.FOLDER),
             title=ft.Text(name, weight=ft.FontWeight.BOLD),
             trailing=ft.Icon(ft.Icons.CHEVRON_RIGHT),
-            on_click=lambda e: self.open_project(name)
+            on_click=lambda e: self.open_project(name)     # each tile remembers its own name
         ))
 
     def open_project(self, name):
@@ -194,18 +213,21 @@ class ProXgressApp:
             - highlight "Dashboard" in the rail: self.rail.selected_index = 1
             - self.show_dashboard()    (it calls page.update() for you)
         """
-        self.project = storage.load_project(name, self.folder)
-        self.rail.selected_index = 1
+        self.project = storage.load_project(name, self.folder)   # remembered for every page
+        self.rail.selected_index = 1                             # highlight Dashboard
         self.show_dashboard()
 
 
     def new_project_dialog(self, e):
+        # A pop-up box (AlertDialog) asking for a name. Its buttons get their own handlers.
         name_field = ft.TextField(label="Project name", autofocus=True)
 
+        # A function defined INSIDE this method: it can still see name_field, so the
+        # Create button's handler can read what was typed.
         def create(e):
             name = name_field.value.strip()
             if not name:
-                name_field.error = "Name can't be blank"
+                name_field.error = "Name can't be blank"        # red text under the box
                 self.page.update()
                 return
             if name in storage.list_projects(self.folder):
@@ -213,10 +235,10 @@ class ProXgressApp:
                 self.page.update()
                 return
             storage.save_project(Project(name), self.folder)
-            self.page.pop_dialog()
+            self.page.pop_dialog()                              # close the pop-up
             self.open_project(name)
 
-        name_field.on_submit = create
+        name_field.on_submit = create          # pressing Enter in the box does the same as Create
         self.page.show_dialog(ft.AlertDialog(
             title=ft.Text("New project"),
             content=name_field,
@@ -226,11 +248,13 @@ class ProXgressApp:
 
     # ---------- Dashboard and Items (steps 8b and 8c) ----------
     def no_project(self, title):
+        # Shown by Dashboard and Items when no project is open yet.
         self.set_content(ft.Text(title, size=28, weight=ft.FontWeight.BOLD),
                          ft.Text("Open a project first."),
                          ft.OutlinedButton("Go to Projects", icon=ft.Icons.FOLDER, on_click=lambda e: self.go_to(0)))
 
     def go_to(self, index):
+        # Switch pages from code, as if that rail entry had been clicked.
         self.rail.selected_index = index
         self.on_nav_change(None)
 
@@ -248,13 +272,15 @@ class ProXgressApp:
         # (kind_percent, not percent: that name is already the whole project's percent.)
         cards = [self.kind_card(kind, done, total, kind_percent) for kind, done, total, kind_percent in progress]
 
+        # The parts every dashboard has: name, summary line, overall bar. Kept in a list so
+        # both set_content calls below can use them (*top unpacks it).
         top = [
             ft.Text(self.project.name, size=28, weight=ft.FontWeight.BOLD),
             ft.Text(ui.project_summary(self.project)),
             ft.ProgressBar(value=percent / 100, color=theme.status_color(percent), bar_height=12,
                            border_radius=6),
         ]
-        if not progress:
+        if not progress:                       # no items: no cards or charts to draw
             self.set_content(*top, ft.Text("No items yet. Add some in the terminal app, or import a PDF."))
             return
         self.set_content(
@@ -278,6 +304,7 @@ class ProXgressApp:
             color  theme.status_color(percent) gives green, amber or grey
         Bold text: weight=ft.FontWeight.BOLD (as in project_tile). Remember return.
         """
+        # Card (the raised box) > Container (padding inside it) > Column (3 things stacked).
         return ft.Card(width=260, content=ft.Container(padding=20, content=ft.Column([
             ft.Text(kind, size=14),
             ft.Text(f"{done} of {total} done", size=24, weight=ft.FontWeight.BOLD),
@@ -302,6 +329,8 @@ class ProXgressApp:
             value = 0.0
         else:
             value = count / most
+        # Name | bar | count, side by side. Fixed widths on the two texts line the bars up
+        # from row to row; expand=True lets the bar fill the space between them.
         return ft.Row([
             ft.Text(stage, width=150),
             ft.ProgressBar(value=value, color=color, bar_height=14, border_radius=3, expand=True),
@@ -312,9 +341,9 @@ class ProXgressApp:
         """A card with one stage_row per stage, e.g. "Doors by stage". (Written for you.)"""
         stages = reports.KINDS[kind].STAGES
         counts = reports.stage_counts(reports.items_of_kind(self.project.all_items(), kind), stages)
-        most = max(counts.values())
+        most = max(counts.values())            # the biggest stage: its bar is drawn full
         rows = []
-        for index, stage in enumerate(stages):
+        for index, stage in enumerate(stages): # first stage grey, last green, the rest amber
             if index == 0:
                 color = theme.NOT_STARTED
             elif index == len(stages) - 1:
@@ -324,20 +353,23 @@ class ProXgressApp:
             rows.append(self.stage_row(stage, counts[stage], most, color))
         title = ft.Text(f"{kind}s by stage", size=16, weight=ft.FontWeight.BOLD)
         return ft.Card(content=ft.Container(padding=20, content=ft.Column([title, *rows], spacing=8)))
+                                                                    # [title, *rows]: the title, then every row
 
     # ---------- Items page (step 8c) ----------
     def show_items(self):
         if self.project is None:
             self.no_project("Items")
             return
+        # The controls that change later are kept on self, so the handlers can reach them.
+        # value=self.search_text: coming back to Items keeps what you'd typed.
         self.search_field = ft.TextField(
             value=self.search_text, hint_text="Search by number, ID, CAD ID or location",
             prefix_icon=ft.Icons.SEARCH, border_radius=24, dense=True,
             on_change=self.on_search,          # runs on EVERY key you type
         )
         self.chips = ft.Row([self.filter_chip(key) for key in FILTERS], wrap=True, spacing=8)
-        self.count_text = ft.Text()
-        self.item_list = ft.ListView(spacing=2, expand=True)
+        self.count_text = ft.Text()                            # filled in by refresh_items
+        self.item_list = ft.ListView(spacing=2, expand=True)   # empty for now: refresh_items fills it
         # Not set_content: its Column scrolls, and a ListView can't sit inside something that
         # scrolls too. Here only the list scrolls, so the search box stays at the top.
         self.content.content = ft.Column(
@@ -345,14 +377,17 @@ class ProXgressApp:
              self.search_field, self.chips, self.count_text, self.item_list],
             spacing=12, expand=True,
         )
-        self.refresh_items()
+        self.refresh_items()                   # fill the list for the first time (and redraw)
 
     def filter_chip(self, key):
+        # A Chip is a small pill-shaped toggle. selected = drawn highlighted.
+        # on_select runs when it's clicked; the lambda remembers which chip this is (key).
         return ft.Chip(label=ft.Text(FILTERS[key]), selected=key == self.filter,
                        on_select=lambda e: self.set_filter(key))
 
     def set_filter(self, key):
         self.filter = key
+        # zip pairs each chip on screen with its key ("All", "Door", ...), in the same order.
         for chip, chip_key in zip(self.chips.controls, FILTERS):
             chip.selected = chip_key == key        # only the clicked chip stays selected
         self.refresh_items()
@@ -360,12 +395,14 @@ class ProXgressApp:
     def refresh_items(self):
         """Redraw the list from self.search_text and self.filter. Every change ends here."""
         found = self.matching_items()
+        # Replace ALL the rows at once. found[:SHOW_LIMIT] = only the first 200, so a job
+        # with thousands of items stays quick to draw.
         self.item_list.controls = [self.item_tile(item) for item in found[:SHOW_LIMIT]]
         if len(found) > SHOW_LIMIT:
             self.count_text.value = f"Showing the first {SHOW_LIMIT} of {len(found)}. Search to narrow it down."
         else:
             self.count_text.value = f"{len(found)} items"
-        self.page.update()
+        self.page.update()                     # send the new rows and count to the screen
 
     def stage_color(self, item):
         """Green when complete, grey when not started, amber in between (like the dashboard)."""
@@ -417,7 +454,8 @@ class ProXgressApp:
         Use ui.item_kind(item) for the kind (you need it twice: store it in a variable first).
         No on_click yet: clicking a row opens its details in step 8d.
         """
-        kind = ui.item_kind(item)
+        kind = ui.item_kind(item)              # worked out once, used twice below
+        # A ListTile is a ready-made row: icon on the left, two lines of text, something on the right.
         return ft.ListTile(
             leading=ft.Icon(KIND_ICONS[kind], color=self.stage_color(item)),
             title=ft.Text(item.name, weight=ft.FontWeight.BOLD),
@@ -433,12 +471,14 @@ class ProXgressApp:
             1. save that text in self.search_text
             2. call self.refresh_items()   (it redraws the list AND calls page.update())
         """
-        pass
-
+        self.search_text = e.control.value     # e.control = the search box; .value = its text
+        self.refresh_items()
 
 def main(page):
+    # Flet calls this once the window is open, handing it the page. From here on, nothing
+    # runs until something on screen fires a handler.
     ProXgressApp(page)
 
 
 if __name__ == "__main__":
-    ft.run(main)
+    ft.run(main)        # open the window and wait for clicks (returns when you close it)
