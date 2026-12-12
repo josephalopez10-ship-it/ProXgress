@@ -251,7 +251,11 @@ class ProXgressApp:
             color  theme.status_color(percent) gives green, amber or grey
         Bold text: weight=ft.FontWeight.BOLD (as in project_tile). Remember return.
         """
-        pass
+        return ft.Card(width=260, content=ft.Container(padding=20, content=ft.Column([
+            ft.Text(kind, size=14),
+            ft.Text(f"{done} of {total} done", size=24, weight=ft.FontWeight.BOLD),
+            ft.ProgressBar(value=percent / 100, color=theme.status_color(percent), bar_height=8, border_radius=4)
+        ], spacing=8)))
 
     def stage_row(self, stage, count, most, color):
         """STEP 8b. Return one line of a "by stage" chart: the stage name, a bar, the count.
@@ -267,7 +271,15 @@ class ProXgressApp:
             but if most is 0 (no items at all), dividing would crash: use 0 then.
         Bar style: color=color, bar_height=14, border_radius=3, expand=True.
         """
-        pass
+        if most == 0:
+            value = 0.0
+        else:
+            value = count / most
+        return ft.Row([
+            ft.Text(stage, width=150),
+            ft.ProgressBar(value=value, color=color, bar_height=14, border_radius=3, expand=True),
+            ft.Text(str(count), width=40)
+        ])
 
     def stages_card(self, kind):
         """A card with one stage_row per stage, e.g. "Doors by stage". (Written for you.)"""
