@@ -219,7 +219,7 @@ class ProXgressApp:
         # progress. A for loop can unpack each tuple into 4 names at once:
         #     for kind, done, total, kind_percent in progress:
         # (kind_percent, not percent: that name is already the whole project's percent.)
-        cards = []
+        cards = [self.kind_card(kind, done, total, kind_percent) for kind, done, total, kind_percent in progress]
 
         top = [
             ft.Text(self.project.name, size=28, weight=ft.FontWeight.BOLD),
