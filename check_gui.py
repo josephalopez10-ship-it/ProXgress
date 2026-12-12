@@ -121,6 +121,65 @@ try:
         return app.project.name if app.project else None
     check("clicking a tile opens THAT project", clicked, "BETA")
 
+    print("\n--- 8b: kind_card ---")
+    from proxgress import theme
+    from proxgress.models import Camera
+
+    def card_parts(*args):
+        column = make_app()[0].kind_card(*args).content.content
+        return column.controls
+    check("returns a Card", lambda: type(make_app()[0].kind_card("Door", 1, 2, 50.0)).__name__, "Card")
+    check("Card > Container > Column", lambda: (type(make_app()[0].kind_card("Door", 1, 2, 50.0).content).__name__,
+                                                  type(make_app()[0].kind_card("Door", 1, 2, 50.0).content.content).__name__),
+          ("Container", "Column"))
+    check("first two texts", lambda: [c.value for c in card_parts("Door", 38, 60, 63.3)[:2]],
+          ["Door", "38 of 60 done"])
+    check("bar: value 0-1, amber when part done",
+          lambda: (card_parts("Door", 1, 2, 50.0)[2].value, card_parts("Door", 1, 2, 50.0)[2].color),
+          (0.5, theme.IN_PROGRESS))
+    check("bar: green at 100%", lambda: card_parts("Camera", 3, 3, 100.0)[2].color, theme.DONE)
+    check("bar: grey at 0%", lambda: card_parts("Device", 0, 4, 0.0)[2].color, theme.NOT_STARTED)
+
+    print("\n--- 8b: stage_row ---")
+
+    def row_parts(*args):
+        return make_app()[0].stage_row(*args).controls
+    check("returns a Row of 3", lambda: (type(make_app()[0].stage_row("Rough-in", 4, 10, theme.IN_PROGRESS)).__name__,
+                                         len(row_parts("Rough-in", 4, 10, theme.IN_PROGRESS))), ("Row", 3))
+    check("name and count as text", lambda: (row_parts("Rough-in", 4, 10, theme.IN_PROGRESS)[0].value,
+                                             row_parts("Rough-in", 4, 10, theme.IN_PROGRESS)[2].value),
+          ("Rough-in", "4"))
+    check("bar sized against the biggest stage",
+          lambda: (row_parts("Rough-in", 4, 10, theme.DONE)[1].value, row_parts("Rough-in", 4, 10, theme.DONE)[1].color,
+                   row_parts("Rough-in", 4, 10, theme.DONE)[1].expand), (0.4, theme.DONE, True))
+    check("no items at all -> empty bar, no crash", lambda: row_parts("Complete", 0, 0, theme.DONE)[1].value, 0)
+
+    print("\n--- 8b: the dashboard ---")
+
+    def dashboard_for(project):
+        app, page = make_app()
+        storage.save_project(project, TEMP)
+        app.open_project(project.name)
+        return shown(app)
+
+    def mixed():
+        project = Project("MIXED")
+        for number in ("1", "2", "3"):
+            project.add_door(Door(number, location="Hall"))
+        project.doors["1"].set_stage("Complete")
+        project.add_camera(Camera("CAM-1", location="Roof"))
+        return project
+    check("one card per type that has items",
+          lambda: [card.content.content.controls[0].value for card in dashboard_for(mixed())[3].controls],
+          ["Door", "Camera"])
+    check("then one stage chart per type",
+          lambda: [c.content.content.controls[0].value for c in dashboard_for(mixed())[4:]],
+          ["Doors by stage", "Cameras by stage"])
+    check("Doors chart: Complete bar is 1 of the biggest (2 not started)",
+          lambda: dashboard_for(mixed())[4].content.content.controls[-1].controls[1].value, 0.5)
+    check("an empty project shows a hint, not a crash",
+          lambda: dashboard_for(Project("EMPTY"))[3].value.startswith("No items yet"), True)
+
     print("\n--- finished parts (new project, navigation) ---")
 
     def created():
