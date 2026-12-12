@@ -390,7 +390,16 @@ class ProXgressApp:
             item.matches("") is always True, because "" is "in" every string.
         Hint: self.filter in ("Door", "Device", "Camera") tests for any of the three at once.
         """
-        pass
+        result = []
+        for item in self.project.all_items():
+            if self.filter in ("Door", "Device", "Camera") and self.filter != ui.item_kind(item):
+                continue
+            if self.filter == "Not complete" and item.is_complete():
+                continue
+            if not item.matches(self.search_text):
+                continue
+            result.append(item)
+        return result
 
     def item_tile(self, item):
         """STEP 8c. Return one row of the list for an item, a ListTile like project_tile's:
@@ -408,7 +417,13 @@ class ProXgressApp:
         Use ui.item_kind(item) for the kind (you need it twice: store it in a variable first).
         No on_click yet: clicking a row opens its details in step 8d.
         """
-        pass
+        kind = ui.item_kind(item)
+        return ft.ListTile(
+            leading=ft.Icon(KIND_ICONS[kind], color=self.stage_color(item)),
+            title=ft.Text(item.name, weight=ft.FontWeight.BOLD),
+            subtitle=ft.Text(f"{kind} · {item.location}"),
+            trailing=ft.Text(item.stage_name())
+        )
 
     def on_search(self, e):
         """STEP 8c. The search box's handler: Flet calls it after every key you type.
