@@ -180,6 +180,90 @@ try:
     check("an empty project shows a hint, not a crash",
           lambda: dashboard_for(Project("EMPTY"))[3].value.startswith("No items yet"), True)
 
+    print("\n--- 8c: matching_items ---")
+    from proxgress.models import Device
+
+    def site():
+        """SITE: door 1 (Hall, complete), door 2 (Roof, CAD ID CAD-ROOF) with reader RDR-2, camera CAM-1 (Car park)."""
+        project = Project("SITE")
+        project.add_door(Door("1", location="Hall"))
+        project.add_door(Door("2", location="Roof", cad_id="CAD-ROOF"))
+        project.doors["1"].set_stage("Complete")
+        project.doors["2"].add_device(Device("RDR-2", "CARD READER"))
+        project.add_camera(Camera("CAM-1", location="Car park"))
+        return project
+
+    def site_app():
+        app, page = make_app()
+        storage.save_project(site(), TEMP)
+        app.open_project("SITE")
+        return app, page
+
+    def found(filter_key="All", text=""):
+        app, page = site_app()
+        app.filter, app.search_text = filter_key, text
+        return [item.item_id for item in app.matching_items()]
+    check("All, no search -> every item, in order", found, ["1", "2", "RDR-2", "CAM-1"])
+    check("Doors only", lambda: found("Door"), ["1", "2"])
+    check("Devices only", lambda: found("Device"), ["RDR-2"])
+    check("Not complete leaves out door 1", lambda: found("Not complete"), ["2", "RDR-2", "CAM-1"])
+    check("search by location, any case", lambda: found(text="PARK"), ["CAM-1"])
+    check("search finds a door by its CAD ID", lambda: found(text="cad-roof"), ["2"])
+    check("filter AND search together", lambda: (found("Door", "roof"), found("Camera", "roof")), (["2"], []))
+
+    print("\n--- 8c: item_tile ---")
+
+    def tile_for(item_id):
+        app, page = site_app()
+        item = next(i for i in app.project.all_items() if i.item_id == item_id)
+        return app.item_tile(item)
+    check("returns a ListTile", lambda: type(tile_for("2")).__name__, "ListTile")
+    check("title is the item's name (door shows its CAD ID)", lambda: tile_for("2").title.value, "2 - CAD-ROOF")
+    check("subtitle: kind · location", lambda: (tile_for("2").subtitle.value, tile_for("CAM-1").subtitle.value),
+          ("Door · Roof", "Camera · Car park"))
+    check("stage on the right", lambda: (tile_for("1").trailing.value, tile_for("CAM-1").trailing.value),
+          ("Complete", "Not started"))
+    check("icon for its kind, coloured by stage",
+          lambda: (tile_for("1").leading.icon, tile_for("1").leading.color, tile_for("CAM-1").leading.icon,
+                   tile_for("CAM-1").leading.color),
+          (gui.KIND_ICONS["Door"], theme.DONE, gui.KIND_ICONS["Camera"], theme.NOT_STARTED))
+
+    print("\n--- 8c: on_search and the Items page ---")
+
+    class FakeEvent:
+        def __init__(self, control):
+            self.control = control
+
+    def typed(text):
+        app, page = site_app()
+        app.go_to(2)
+        before = page.updates
+        app.search_field.value = text                # what typing does to the box
+        app.on_search(FakeEvent(app.search_field))   # then Flet calls the handler
+        return app.search_text, len(app.item_list.controls), app.count_text.value, page.updates > before
+    check("typing 'park' -> 1 row, count updated, page updated", lambda: typed("park"), ("park", 1, "1 items", True))
+    check("clearing the box shows everything again", lambda: typed("")[:3], ("", 4, "4 items"))
+
+    def chip_clicked():
+        app, page = site_app()
+        app.go_to(2)
+        app.chips.controls[3].on_select(None)        # the Cameras chip
+        return app.filter, [chip.selected for chip in app.chips.controls], len(app.item_list.controls)
+    check("clicking the Cameras chip filters the list", chip_clicked,
+          ("Camera", [False, False, False, True, False], 1))
+
+    def big_job():
+        app, page = make_app()
+        project = Project("BIG")
+        for n in range(250):
+            project.add_camera(Camera(f"CAM-{n}"))
+        storage.save_project(project, TEMP)
+        app.open_project("BIG")
+        app.go_to(2)
+        return len(app.item_list.controls), app.count_text.value
+    check("a big job draws only the first 200 rows", big_job,
+          (200, "Showing the first 200 of 250. Search to narrow it down."))
+
     print("\n--- finished parts (new project, navigation) ---")
 
     def created():

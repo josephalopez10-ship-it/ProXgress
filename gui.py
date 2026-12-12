@@ -32,7 +32,8 @@ HOW THIS FILE IS LAID OUT
     different way to show them, like main.py is.
 
 STEP 8a (done): toggle_theme, project_tile and open_project.
-STEP 8b: the dashboard. You write kind_card, stage_row and the cards line in show_dashboard.
+STEP 8b (done): the dashboard: kind_card, stage_row and the cards line in show_dashboard.
+STEP 8c: the Items page. You write matching_items, item_tile and on_search.
     Checks: python check_gui.py    (no window opens; it uses a fake page)
     Run the real app: python gui.py
 
@@ -58,6 +59,25 @@ LAYOUT: HOW CONTROLS ARE ARRANGED (step 8b)
 
     Sizes: width=150 fixes a control's width in pixels. expand=True inside a Row means
     "take all the space the others leave". ProgressBar(value=...) wants 0 to 1, not 0 to 100.
+
+CONTROLS THAT CHANGE AS YOU USE THEM (step 8c)
+    The Items page keeps a few controls on self, so later handlers can change them:
+
+        self.search_field    the search box (a TextField)
+        self.item_list       the list of item rows (a ListView: it scrolls on its own)
+        self.count_text      "12 items" under the filters
+
+    What the user has chosen is kept as plain data on self, NOT read back from the screen:
+
+        self.search_text     what's typed in the search box ("" = nothing)
+        self.filter          which chip is selected: "All", "Door", "Device", "Camera" or "Not complete"
+
+    Every change follows the same loop, whichever control started it:
+
+        typing / clicking a chip  ->  update self.search_text or self.filter
+                                  ->  self.refresh_items():  matching_items() -> new rows -> page.update()
+
+    That way there's ONE place (refresh_items) that redraws the list, however you got there.
 """
 
 import flet as ft
@@ -65,12 +85,19 @@ import flet as ft
 from proxgress import reports, storage, theme, ui
 from proxgress.models import Project
 
+FILTERS = {"All": "All", "Door": "Doors", "Device": "Devices", "Camera": "Cameras",
+           "Not complete": "Not complete"}         # filter key -> the chip's label
+KIND_ICONS = {"Door": ft.Icons.DOOR_FRONT_DOOR, "Device": ft.Icons.SENSORS, "Camera": ft.Icons.VIDEOCAM}
+SHOW_LIMIT = 200    # the most rows the Items page draws at once (a big job has thousands)
+
 
 class ProXgressApp:
     def __init__(self, page, folder=storage.DATA_DIR):
         self.page = page
         self.folder = folder
         self.project = None
+        self.search_text = ""       # step 8c: what's typed in the Items search box
+        self.filter = "All"         # step 8c: which filter chip is selected
 
         page.title = "ProXgress"
         page.theme = theme.light_theme()
@@ -298,12 +325,100 @@ class ProXgressApp:
         title = ft.Text(f"{kind}s by stage", size=16, weight=ft.FontWeight.BOLD)
         return ft.Card(content=ft.Container(padding=20, content=ft.Column([title, *rows], spacing=8)))
 
+    # ---------- Items page (step 8c) ----------
     def show_items(self):
         if self.project is None:
             self.no_project("Items")
             return
-        self.set_content(ft.Text("Items", size=28, weight=ft.FontWeight.BOLD),
-                         ft.Text("The item list is coming in step 8c.", italic=True))
+        self.search_field = ft.TextField(
+            value=self.search_text, hint_text="Search by number, ID, CAD ID or location",
+            prefix_icon=ft.Icons.SEARCH, border_radius=24, dense=True,
+            on_change=self.on_search,          # runs on EVERY key you type
+        )
+        self.chips = ft.Row([self.filter_chip(key) for key in FILTERS], wrap=True, spacing=8)
+        self.count_text = ft.Text()
+        self.item_list = ft.ListView(spacing=2, expand=True)
+        # Not set_content: its Column scrolls, and a ListView can't sit inside something that
+        # scrolls too. Here only the list scrolls, so the search box stays at the top.
+        self.content.content = ft.Column(
+            [ft.Text("Items", size=28, weight=ft.FontWeight.BOLD),
+             self.search_field, self.chips, self.count_text, self.item_list],
+            spacing=12, expand=True,
+        )
+        self.refresh_items()
+
+    def filter_chip(self, key):
+        return ft.Chip(label=ft.Text(FILTERS[key]), selected=key == self.filter,
+                       on_select=lambda e: self.set_filter(key))
+
+    def set_filter(self, key):
+        self.filter = key
+        for chip, chip_key in zip(self.chips.controls, FILTERS):
+            chip.selected = chip_key == key        # only the clicked chip stays selected
+        self.refresh_items()
+
+    def refresh_items(self):
+        """Redraw the list from self.search_text and self.filter. Every change ends here."""
+        found = self.matching_items()
+        self.item_list.controls = [self.item_tile(item) for item in found[:SHOW_LIMIT]]
+        if len(found) > SHOW_LIMIT:
+            self.count_text.value = f"Showing the first {SHOW_LIMIT} of {len(found)}. Search to narrow it down."
+        else:
+            self.count_text.value = f"{len(found)} items"
+        self.page.update()
+
+    def stage_color(self, item):
+        """Green when complete, grey when not started, amber in between (like the dashboard)."""
+        if item.is_complete():
+            return theme.DONE
+        if item.stage == 0:
+            return theme.NOT_STARTED
+        return theme.IN_PROGRESS
+
+    def matching_items(self):
+        """STEP 8c. Return a list of the project's items that pass BOTH the filter and the search,
+        in the order self.project.all_items() gives them.
+
+        Think of it as keep-or-skip for each item. SKIP it (continue) when:
+            - self.filter is "Door", "Device" or "Camera" and the item is a different kind
+                  (ui.item_kind(item) gives "Door", "Device" or "Camera")
+            - self.filter is "Not complete" and the item IS complete      (item.is_complete())
+            - it doesn't match the search                                 (item.matches(self.search_text))
+        Otherwise KEEP it (append it to the result).
+
+        "All" skips nothing. And you don't need a special case for an empty search:
+            item.matches("") is always True, because "" is "in" every string.
+        Hint: self.filter in ("Door", "Device", "Camera") tests for any of the three at once.
+        """
+        pass
+
+    def item_tile(self, item):
+        """STEP 8c. Return one row of the list for an item, a ListTile like project_tile's:
+
+            [icon]  260.3 - PHX53-CFS11X-303               Devices mounted
+                    Door · Level 1 lobby
+
+            leading   ft.Icon(<the kind's icon>, color=self.stage_color(item))
+                          the icon comes from the KIND_ICONS dict (top of this file):
+                          KIND_ICONS["Door"] -> ft.Icons.DOOR_FRONT_DOOR
+            title     ft.Text(item.name, weight=ft.FontWeight.BOLD)
+            subtitle  ft.Text(f"... · ...")  the kind, " · ", then item.location
+            trailing  ft.Text(item.stage_name())
+
+        Use ui.item_kind(item) for the kind (you need it twice: store it in a variable first).
+        No on_click yet: clicking a row opens its details in step 8d.
+        """
+        pass
+
+    def on_search(self, e):
+        """STEP 8c. The search box's handler: Flet calls it after every key you type.
+
+        e.control is the control that fired the event: here, the search TextField itself,
+        and e.control.value is the text in it right now.
+            1. save that text in self.search_text
+            2. call self.refresh_items()   (it redraws the list AND calls page.update())
+        """
+        pass
 
 
 def main(page):
