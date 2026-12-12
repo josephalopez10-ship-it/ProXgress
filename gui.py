@@ -92,7 +92,17 @@ class ProXgressApp:
                          tooltip "Dark mode"
         Then self.page.update().  The button is self.theme_button (.icon and .tooltip).
         """
-        pass
+        if self.page.theme_mode == ft.ThemeMode.LIGHT:
+            self.page.theme_mode = ft.ThemeMode.DARK
+            self.theme_button.icon = ft.Icons.LIGHT_MODE
+            self.theme_button.tooltip = "Light mode"
+        else:
+            self.page.theme_mode = ft.ThemeMode.LIGHT
+            self.theme_button.icon = ft.Icons.DARK_MODE
+            self.theme_button.tooltip = "Dark mode"
+
+        self.page.update()
+
 
     # ---------- Projects page ----------
     def show_projects(self):
@@ -120,7 +130,12 @@ class ProXgressApp:
             lambda e: self.open_project(name)
         (on_click=self.open_project wouldn't work: Flet would pass it the event, not the name.)
         """
-        pass
+        return ft.Card(content=ft.ListTile(
+            leading=ft.Icon(ft.Icons.FOLDER),
+            title=ft.Text(name, weight=ft.FontWeight.BOLD),
+            trailing=ft.Icon(ft.Icons.CHEVRON_RIGHT),
+            on_click=lambda e: self.open_project(name)
+        ))
 
     def open_project(self, name):
         """STEP 8a. Load the project called name into self.project, then show its dashboard:
@@ -128,7 +143,10 @@ class ProXgressApp:
             - highlight "Dashboard" in the rail: self.rail.selected_index = 1
             - self.show_dashboard()    (it calls page.update() for you)
         """
-        pass
+        self.project = storage.load_project(name, self.folder)
+        self.rail.selected_index = 1
+        self.show_dashboard()
+
 
     def new_project_dialog(self, e):
         name_field = ft.TextField(label="Project name", autofocus=True)
