@@ -264,6 +264,102 @@ try:
     check("a big job draws only the first 200 rows", big_job,
           (200, "Showing the first 200 of 250. Search to narrow it down."))
 
+    print("\n--- 8d: clicking a row (item_tile) ---")
+
+    def items_page():
+        """The SITE project open on the Items page."""
+        app, page = site_app()
+        app.go_to(2)
+        return app, page
+
+    def row_for(app, item_id):
+        return next(t for t in app.item_list.controls if t.title.value.split(" - ")[0] == item_id)
+
+    def clicked_row():
+        app, page = items_page()
+        row_for(app, "2").on_click(None)                 # what Flet does when you click the row
+        return app.selected.item_id if app.selected else None, app.detail.visible
+    check("clicking a row opens its panel", clicked_row, ("2", True))
+
+    def highlighted():
+        app, page = items_page()
+        row_for(app, "2").on_click(None)
+        return [tile.selected for tile in app.item_list.controls]
+    check("only the clicked row is highlighted", highlighted, [False, True, False, False])
+
+    print("\n--- 8d: stage_step ---")
+
+    def step(item_id, stage_number, index):
+        app, page = items_page()
+        item = next(i for i in app.project.all_items() if i.item_id == item_id)
+        item.stage = stage_number
+        app.selected = item
+        row = app.stage_step(index, item.STAGES[index])
+        return type(row).__name__, row.controls[0].icon, row.controls[0].color, row.controls[1].value, \
+            row.controls[1].weight == ft.FontWeight.BOLD
+    # door 2 at stage 2 ("Cable pulled")
+    check("a stage before the current one: done", lambda: step("2", 2, 1),
+          ("Row", ft.Icons.CHECK_CIRCLE, theme.DONE, "Rough-in", False))
+    check("the current stage: bold, amber", lambda: step("2", 2, 2),
+          ("Row", ft.Icons.ADJUST, theme.IN_PROGRESS, "Cable pulled", True))
+    check("a stage after it: still to do", lambda: step("2", 2, 3),
+          ("Row", ft.Icons.RADIO_BUTTON_UNCHECKED, theme.NOT_STARTED, "Devices mounted", False))
+    check("a complete door's last stage is green", lambda: step("1", 7, 7)[1:3], (ft.Icons.ADJUST, theme.DONE))
+    def steps_in_panel():
+        app, page = items_page()
+        row_for(app, "2").on_click(None)
+        step_icons = (ft.Icons.CHECK_CIRCLE, ft.Icons.ADJUST, ft.Icons.RADIO_BUTTON_UNCHECKED)
+        return sum(1 for c in app.detail.content.controls
+                   if type(c).__name__ == "Row" and getattr(c.controls[0], "icon", None) in step_icons)
+    check("the panel shows one step per door stage", steps_in_panel, 8)
+
+    print("\n--- 8d: next_stage and back_stage ---")
+
+    def after(*clicks, item_id="2", start=0):
+        """Open item_id's panel at stage start, press the buttons, then report what changed."""
+        app, page = items_page()
+        item = next(i for i in app.project.all_items() if i.item_id == item_id)
+        item.stage = start
+        row_for(app, item_id).on_click(None)
+        for name in clicks:
+            getattr(app, name)(None)
+        saved = storage.load_project("SITE", TEMP)
+        saved_item = next(i for i in saved.all_items() if i.item_id == item_id)
+        return item.stage, saved_item.stage, row_for(app, item_id).trailing.value, app.next_button.content
+    check("Next: stage +1, saved to the file, row updated, button shows the next one",
+          lambda: after("next_stage"), (1, 1, "Rough-in", "Next stage: Cable pulled"))
+    check("Next twice", lambda: after("next_stage", "next_stage")[:3], (2, 2, "Cable pulled"))
+
+    def finished():
+        app, page = items_page()
+        door = app.project.doors["2"]
+        door.stage = 6
+        row_for(app, "2").on_click(None)
+        app.next_stage(None)
+        return door.is_complete(), app.next_button.disabled, row_for(app, "2").leading.color
+    check("Next to Complete: button greys out, row turns green", finished, (True, True, theme.DONE))
+    check("Back: stage -1, saved", lambda: after("back_stage", start=3)[:3], (2, 2, "Cable pulled"))
+    check("Back at the first stage does nothing (no crash, stays 0)", lambda: after("back_stage")[:2], (0, 0))
+    check("Next then Back -> where it started", lambda: after("next_stage", "back_stage", start=2)[:2], (2, 2))
+
+    print("\n--- 8d: the rest of the panel (written for you) ---")
+
+    def noted():
+        app, page = items_page()
+        row_for(app, "CAM-1").on_click(None)
+        app.note_field.value = "  needs a taller pole  "
+        app.add_note(None)
+        saved = storage.load_project("SITE", TEMP)
+        return app.selected.notes, saved.cameras["CAM-1"].notes
+    check("adding a note saves it", noted, (["needs a taller pole"], ["needs a taller pole"]))
+
+    def closed():
+        app, page = items_page()
+        row_for(app, "2").on_click(None)
+        app.close_detail(None)
+        return app.selected, app.detail.visible, [tile.selected for tile in app.item_list.controls]
+    check("closing the panel hides it and un-highlights the row", closed, (None, False, [False] * 4))
+
     print("\n--- finished parts (new project, navigation) ---")
 
     def created():

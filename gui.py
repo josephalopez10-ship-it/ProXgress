@@ -33,7 +33,9 @@ HOW THIS FILE IS LAID OUT
 
 STEP 8a (done): toggle_theme, project_tile and open_project.
 STEP 8b (done): the dashboard: kind_card, stage_row and the cards line in show_dashboard.
-STEP 8c: the Items page. You write matching_items, item_tile and on_search.
+STEP 8c (done): the Items page: matching_items, item_tile and on_search.
+STEP 8d: the detail panel. You add on_click to item_tile, and write stage_step, next_stage
+    and back_stage.
     Checks: python check_gui.py    (no window opens; it uses a fake page)
     Run the real app: python gui.py
 
@@ -78,6 +80,19 @@ CONTROLS THAT CHANGE AS YOU USE THEM (step 8c)
                                   ->  self.refresh_items():  matching_items() -> new rows -> page.update()
 
     That way there's ONE place (refresh_items) that redraws the list, however you got there.
+
+CHANGING DATA FROM THE GUI (step 8d)
+    Until now the GUI only SHOWED your data. The detail panel CHANGES it (stages, notes), so
+    every handler that changes something follows the same four steps:
+
+        1. change the data          self.selected.advance()
+        2. save it                  self.save()           <- straight away, so a closed window
+                                                              or a flat laptop battery loses nothing
+        3. rebuild the panel        self.show_detail()
+        4. rebuild the list         self.refresh_items()  (it ends with page.update())
+
+    Step 4 matters: the row in the list shows the stage too, so it must be redrawn as well.
+    self.selected is the item whose panel is open (None = no panel).
 """
 
 import flet as ft
@@ -101,6 +116,7 @@ class ProXgressApp:
         self.project = None         # the open Project, or None before one is opened
         self.search_text = ""       # step 8c: what's typed in the Items search box
         self.filter = "All"         # step 8c: which filter chip is selected
+        self.selected = None        # step 8d: the item whose detail panel is open, or None
 
         # Window settings. The two themes are colour sets from theme.py; theme_mode picks one.
         page.title = "ProXgress"
@@ -214,6 +230,7 @@ class ProXgressApp:
             - self.show_dashboard()    (it calls page.update() for you)
         """
         self.project = storage.load_project(name, self.folder)   # remembered for every page
+        self.selected = None        # step 8d: an item from the OLD project must not stay open
         self.rail.selected_index = 1                             # highlight Dashboard
         self.show_dashboard()
 
@@ -370,13 +387,21 @@ class ProXgressApp:
         self.chips = ft.Row([self.filter_chip(key) for key in FILTERS], wrap=True, spacing=8)
         self.count_text = ft.Text()                            # filled in by refresh_items
         self.item_list = ft.ListView(spacing=2, expand=True)   # empty for now: refresh_items fills it
+        # Step 8d: the detail panel, on the right of the list. visible=False hides it until
+        # an item is clicked; show_detail fills it and shows it.
+        self.detail = ft.Container(width=360, padding=20, border_radius=12,
+                                   bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST, visible=False)
         # Not set_content: its Column scrolls, and a ListView can't sit inside something that
         # scrolls too. Here only the list scrolls, so the search box stays at the top.
         self.content.content = ft.Column(
             [ft.Text("Items", size=28, weight=ft.FontWeight.BOLD),
-             self.search_field, self.chips, self.count_text, self.item_list],
+             self.search_field, self.chips, self.count_text,
+             # list | panel, side by side. expand=True on the Row gives it all the height left.
+             ft.Row([self.item_list, self.detail], expand=True,
+                    vertical_alignment=ft.CrossAxisAlignment.START, spacing=16)],
             spacing=12, expand=True,
         )
+        self.show_detail()                     # coming back to Items keeps the open panel
         self.refresh_items()                   # fill the list for the first time (and redraw)
 
     def filter_chip(self, key):
@@ -452,7 +477,11 @@ class ProXgressApp:
             trailing  ft.Text(item.stage_name())
 
         Use ui.item_kind(item) for the kind (you need it twice: store it in a variable first).
-        No on_click yet: clicking a row opens its details in step 8d.
+
+        STEP 8d: add two more things to the ListTile, so a row can be clicked and highlighted:
+            on_click   a lambda that calls self.select_item(item)       (like project_tile's)
+            selected   True for the row whose panel is open:  item is self.selected
+                       ("is" asks "the very same object?", which is what you want here)
         """
         kind = ui.item_kind(item)              # worked out once, used twice below
         # A ListTile is a ready-made row: icon on the left, two lines of text, something on the right.
@@ -473,6 +502,128 @@ class ProXgressApp:
         """
         self.search_text = e.control.value     # e.control = the search box; .value = its text
         self.refresh_items()
+
+    # ---------- Detail panel (step 8d) ----------
+    def save(self):
+        """Write the open project to its file (with the .bak backup, as always)."""
+        storage.save_project(self.project, self.folder)
+
+    def select_item(self, item):
+        """Open the panel for item. Called by a row's on_click."""
+        self.selected = item
+        self.show_detail()
+        self.refresh_items()                   # redraw the rows, so the clicked one is highlighted
+
+    def close_detail(self, e):
+        self.selected = None
+        self.show_detail()                     # with nothing selected, this hides the panel
+        self.refresh_items()
+
+    def show_detail(self):
+        """Rebuild the panel from self.selected. Doesn't call page.update(): the caller does
+        (usually through refresh_items), so the screen redraws once, not twice."""
+        item = self.selected
+        if item is None:
+            self.detail.visible = False
+            return
+        kind = ui.item_kind(item)
+
+        # The lines details() gives (Location, CAD ID, Device type, Door, Switch...), minus the
+        # three the panel already shows in its own way.
+        info = [ft.Text(line, size=13) for line in item.details()
+                if not line.startswith(("ID:", "Type:", "Stage:"))]
+
+        # One stage_step per stage, top to bottom. enumerate gives each stage's index (0, 1, 2...).
+        steps = [self.stage_step(index, stage) for index, stage in enumerate(item.STAGES)]
+
+        # The big button says what it will do. disabled=True greys it out and ignores clicks.
+        if item.is_complete():
+            label = "Complete"
+        else:
+            label = f"Next stage: {item.STAGES[item.stage + 1]}"
+        self.next_button = ft.FilledButton(label, icon=ft.Icons.ARROW_FORWARD, height=52,
+                                           disabled=item.is_complete(), on_click=self.next_stage)
+        self.back_button = ft.TextButton("Back one stage", icon=ft.Icons.UNDO,
+                                         disabled=item.stage == 0, on_click=self.back_stage)
+
+        # Notes: one line each, or a hint when there are none. Then a box to add one
+        # (pressing Enter in the box does the same as the send button).
+        notes = [ft.Text(f"• {note}", size=14) for note in item.notes]
+        if not notes:
+            notes = [ft.Text("No notes yet.", italic=True, size=14)]
+        self.note_field = ft.TextField(hint_text="Add a note", dense=True, expand=True,
+                                       on_submit=self.add_note)
+
+        self.detail.content = ft.Column([
+            # The kind on the left, a close (X) button on the right.
+            ft.Row([ft.Text(kind.upper(), size=12, weight=ft.FontWeight.BOLD),
+                    ft.IconButton(ft.Icons.CLOSE, tooltip="Close", on_click=self.close_detail)],
+                   alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+            ft.Text(item.name, size=20, weight=ft.FontWeight.BOLD),
+            *info,
+            ft.Divider(),                      # a thin horizontal line
+            *steps,
+            self.next_button,
+            self.back_button,
+            ft.Divider(),
+            ft.Text("Notes", weight=ft.FontWeight.BOLD),
+            *notes,
+            ft.Row([self.note_field,
+                    ft.IconButton(ft.Icons.SEND, tooltip="Add note", on_click=self.add_note)]),
+        ], spacing=8, scroll=ft.ScrollMode.AUTO)   # the panel scrolls on its own if it's long
+        self.detail.visible = True
+
+    def add_note(self, e):
+        """Add what's typed in the note box to the open item, save, and redraw the panel."""
+        text = self.note_field.value.strip()
+        if not text:                           # ignore an empty box
+            return
+        self.selected.add_note(text)
+        self.save()
+        self.show_detail()                     # a new, empty note box and the new note in the list
+        self.page.update()
+
+    def stage_step(self, index, stage):
+        """STEP 8d. Return one line of the panel's stage list, for the stage at position index:
+
+            ✔  Rough-in              index BELOW the item's stage: done
+            ◉  Cable pulled          index EQUAL to the item's stage: where it is now (bold)
+            ○  Devices mounted       index ABOVE the item's stage: still to do
+
+        Return ft.Row([icon, text]). The item is self.selected; its stage number is
+        self.selected.stage (0 = the first stage, like index).
+
+            done       ft.Icon(ft.Icons.CHECK_CIRCLE, color=theme.DONE)
+            now        ft.Icon(ft.Icons.ADJUST, color=self.stage_color(self.selected))
+                           (stage_color: amber while in progress, green once it's complete,
+                            grey at "Not started")
+            to do      ft.Icon(ft.Icons.RADIO_BUTTON_UNCHECKED, color=theme.NOT_STARTED)
+            text       ft.Text(stage), with weight=ft.FontWeight.BOLD only for "now"
+
+        Hint: if / elif / else on index compared with self.selected.stage. For the text, you can
+        set a variable (weight = ft.FontWeight.BOLD or ft.FontWeight.NORMAL) in each branch.
+        """
+        pass
+
+    def next_stage(self, e):
+        """STEP 8d. The big button's handler: move the open item on one stage.
+        The four steps (see CHANGING DATA at the top of the file):
+            1. self.selected.advance()       (your method from step 1)
+            2. self.save()
+            3. self.show_detail()
+            4. self.refresh_items()
+        The button is greyed out when the item is complete, so advance() can't be clicked
+        into its "already complete" error.
+        """
+        pass
+
+    def back_stage(self, e):
+        """STEP 8d. "Back one stage", for a stage clicked by mistake. The same four steps as
+        next_stage, but step 1 moves the stage DOWN by one. There's no method for that, so
+        change self.selected.stage yourself.
+        Never below 0: if the stage is already 0, do nothing at all (return straight away).
+        """
+        pass
 
 def main(page):
     # Flet calls this once the window is open, handing it the page. From here on, nothing
