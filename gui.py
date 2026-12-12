@@ -489,7 +489,9 @@ class ProXgressApp:
             leading=ft.Icon(KIND_ICONS[kind], color=self.stage_color(item)),
             title=ft.Text(item.name, weight=ft.FontWeight.BOLD),
             subtitle=ft.Text(f"{kind} · {item.location}"),
-            trailing=ft.Text(item.stage_name())
+            trailing=ft.Text(item.stage_name()),
+            on_click=lambda e: self.select_item(item),
+            selected=item is self.selected
         )
 
     def on_search(self, e):
