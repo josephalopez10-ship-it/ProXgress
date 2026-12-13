@@ -254,7 +254,7 @@ GUI build steps:
   8d  Detail panel (stage_step, next_stage, back_stage) ..... done
   8e  PDF import (added_total, preview_import, apply_import)  done
   8f  CSV export (export_file_name, save_export) ............. done
-  8g  Add an item (add_item_to_project, save_new_item) ........ in progress
+  8g  Add an item (add_item_to_project, save_new_item) ........ done
   8h  Edit an item ............................................ next
   Also needed: phone-sized layout (the rail is always shown and the
   detail panel is a fixed 360 px beside the list; neither fits a phone)
@@ -266,7 +266,7 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-12 (after setting up step 8g):
+Status on 2026-12-12 (step 8g finished):
   check_models.py    65 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
@@ -275,9 +275,8 @@ Status on 2026-12-12 (after setting up step 8g):
   check_reports.py   46 pass
   check_loose.py     35 pass
   check_cad.py       34 pass
-  check_gui.py       90 pass, 15 fail  (no window opens; the 15 are the
-                                       step 8g checks waiting for Joseph's code)
-  Total: 436 pass, 15 fail (451 checks).
+  check_gui.py       105 pass  (no window opens)
+  Total: 451 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -302,6 +301,7 @@ Status on 2026-12-12 (after setting up step 8g):
             checks pass.
             Step 8g set up: add an item in the GUI (one pop-up for all
             three kinds, 16 new checks). Editing split off as step 8h.
+            Step 8g finished: all 451 checks pass.
 
 
 -------------------------------------------------------------------------------
@@ -333,15 +333,16 @@ Drawings and job data describe client security systems.
 -------------------------------------------------------------------------------
 14. KNOWN GAPS / IDEAS
 -------------------------------------------------------------------------------
-  - Finish the GUI: add items (step 8g, in progress), edit items (8h);
+  - Finish the GUI: edit items (step 8h);
     still terminal-only after that: delete item, set stage directly.
   - Device IDs can repeat in the terminal app: Project.add_device only
     checks LOOSE devices and Door.add_device checks nothing, so main.py's
     Add device (and Edit item renames) can make two devices with one ID on
     different doors. The GUI checks every device (gui.py device_ids). Fix
     the models so both front ends are safe.
-  - Try steps 8e/8f (import, export) in the real window on the Pi (Browse
-    uses zenity; the checks use a fake page, so the window is untested).
+  - Try steps 8e-8g (import, export, add item) in the real window on the
+    Pi (Browse uses zenity; the checks use a fake page, so the window
+    itself is untested).
   - Phone-sized GUI layout (see section 9).
   - Import should check rows and flag odd ones (see section 7).
   - Show full device/camera names from the legend sheet (optional).

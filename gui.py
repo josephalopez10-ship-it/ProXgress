@@ -1104,7 +1104,15 @@ class ProXgressApp:
             3. self.page.pop_dialog()
             4. self.show_new_item(item)
         """
-        pass
+        try:
+            item = self.add_item_to_project(self.add_kind, self.add_values())
+        except ValueError as err:
+            self.add_message.value = str(err)
+            self.page.update()
+            return
+        self.save()
+        self.page.pop_dialog()
+        self.show_new_item(item)
 
 
 def main(page):
