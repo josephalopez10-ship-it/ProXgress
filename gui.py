@@ -375,7 +375,10 @@ class ProXgressApp:
         return ft.Card(content=ft.ListTile(
             leading=ft.Icon(ft.Icons.FOLDER),
             title=ft.Text(name, weight=ft.FontWeight.BOLD),
-            trailing=ft.Icon(ft.Icons.CHEVRON_RIGHT),
+            # Step 8i: a delete button on the right. Its own lambda, so it opens the delete
+            # pop-up for THIS project; clicking it doesn't also open the project.
+            trailing=ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip="Delete project",
+                                   on_click=lambda e: self.delete_project_dialog(name)),
             on_click=lambda e: self.open_project(name)     # each tile remembers its own name
         ))
 
@@ -1422,7 +1425,15 @@ class ProXgressApp:
             4. self.show_projects()          (the list without it)
             5. self.page.show_dialog(ft.SnackBar(ft.Text(f"Deleted project {name}.")))
         """
-        pass
+        storage.delete_project(name, self.folder)
+        # Was it the open one? Check "is not None" FIRST: if no project is open, the
+        # .name on the right would crash, and "and" never gets that far when the left is False.
+        if self.project is not None and self.project.name == name:
+            self.project = None                # forget it, so no page shows it or saves it back
+            self.selected = None               # and nothing from it stays open in the panel
+        self.page.pop_dialog()
+        self.show_projects()                   # the list, without it
+        self.page.show_dialog(ft.SnackBar(ft.Text(f"Deleted project {name}.")))
 
 
 def main(page):
