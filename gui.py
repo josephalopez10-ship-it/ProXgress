@@ -143,7 +143,7 @@ def added_total(report):
     not_on_a_door devices are already counted in devices_added.
     (main.py's import_pdf adds the same three numbers: this gives that sum a name.)
     """
-    pass
+    return sum([report["doors_added"], report["devices_added"], report["cameras_added"]])
 
 
 class ProXgressApp:
