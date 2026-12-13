@@ -1323,7 +1323,15 @@ class ProXgressApp:
             5. self.offer_undo(f"{item.name}: {item.stage_name()}", item, old)
                   e.g. "2 - CAD-ROOF: Terminated"   with an Undo button
         """
-        pass
+        if index == self.selected.stage:
+            return
+        item = self.selected
+        old = item.stage
+        item.stage = index
+        self.save()
+        self.show_detail()
+        self.refresh_items()
+        self.offer_undo(f"{item.name}: {item.stage_name()}", item, old)
 
     def delete_item_dialog(self, e):
         """The panel's bin button: ask first. A door's devices are deleted with it, so say so."""
