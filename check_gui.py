@@ -367,6 +367,19 @@ try:
     check("Back at the first stage does nothing (no crash, stays 0)", lambda: after("back_stage")[:2], (0, 0))
     check("Next then Back -> where it started", lambda: after("next_stage", "back_stage", start=1)[:2], (1, 1))
 
+    print("\n--- camera names (added by Claude, 2026-12-13) ---")
+
+    def camera_named():
+        app, page = items_page()
+        app.project.cameras["CAM-1"].camera_type = "KBO"
+        app.search_text = "kbo-cam"
+        app.refresh_items()
+        tile = app.item_list.controls[0]
+        tile.on_click(None)
+        return tile.title.value, app.detail.content.controls[1].value
+    check("a camera's row and panel show KBO-<ID>; searching that finds it", camera_named,
+          ("KBO-CAM-1", "KBO-CAM-1"))
+
     print("\n--- Constrained (added by Claude, 2026-12-13) ---")
 
     def constrained_clicked():

@@ -97,6 +97,9 @@ Device(InstallItem)
 
 Camera(InstallItem)
   camera_id, camera_type, location, switch, mount_height
+  Displayed as "<type code>-<ID>", e.g. "KBO-0001" (2026-12-13, at Joseph's
+  request); just the ID when the type is blank. The ID stays the key, the
+  CSV's ID column keeps the plain ID, and search matches the whole name.
 
 Project
   name, doors {}, devices {} (loose devices), cameras {}
@@ -224,6 +227,9 @@ devices, 2 duplicates.
   - Progress per kind (doors / devices / cameras): done, total, percent
   - Stage counts: how many items sit at each stage
   - CSV export of items to data/exports/ (asks before overwriting)
+    Columns: ID, CAD ID, Type, Camera code, Location, Door, Stage, Complete,
+    Notes. Camera code (KBO, KBW...; blank for doors and devices) added
+    2026-12-13 by Claude at Joseph's request.
 Functions: items_of_kind, stage_counts, kind_progress, item_row, export_csv,
 progress_table, stages_table.
 
@@ -351,17 +357,17 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-13 (doors/devices, standard devices, 4 stages):
-  check_models.py    71 pass
+Status on 2026-12-13 (doors/devices, standard devices, 4 stages, camera names):
+  check_models.py    73 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
   check_menu.py      61 pass
   check_import.py    67 pass   (uses a made-up PDF, never real drawings)
-  check_reports.py   46 pass
+  check_reports.py   47 pass
   check_loose.py     35 pass
   check_cad.py       34 pass
-  check_gui.py       158 pass  (no window opens)
-  Total: 524 pass, 0 fail.
+  check_gui.py       159 pass  (no window opens)
+  Total: 528 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -419,6 +425,11 @@ Status on 2026-12-13 (doors/devices, standard devices, 4 stages):
             chip. Changed Joseph's back_stage (go_back) and stage_step (no
             tick for Constrained, block sign when it's current). Checks
             moved to the new stage names; 13 new. All 524 checks pass.
+            Camera names with their type code in front, "KBO-0001"
+            (Claude, at Joseph's request; Camera.name and matches). 3 new
+            checks. All 527 checks pass.
+            CSV export: a "Camera code" column after Type (Claude, at
+            Joseph's request). All 528 checks pass.
 
 
 -------------------------------------------------------------------------------

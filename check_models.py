@@ -153,6 +153,9 @@ def run_checks():
     check("is_constrained", lambda: (lambda c: (c.is_constrained(), c.set_stage("Constrained"), c.is_constrained()))(
           Camera("1")), (False, None, True))
     check("Camera.matches (type)", lambda: Camera("0140", camera_type="KBW").matches("kbw"), True)
+    check("Camera name: type code in front (2026-12-13)",
+          lambda: (Camera("0140", camera_type="KBW").name, Camera("0140").name), ("KBW-0140", "0140"))
+    check("Camera.matches its whole name", lambda: Camera("0140", camera_type="KBW").matches("kbw-01"), True)
 
     print("--- 3. Project ---")
 

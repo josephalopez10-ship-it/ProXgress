@@ -134,14 +134,15 @@ try:
     print("\n--- item_row ---")
     project = make_project()
     check("door row", lambda: reports.item_row(project.doors["D102"]),
-          ["D102", "", "Door", "Server Room", "", "In progress", "no", ""])
+          ["D102", "", "Door", "", "Server Room", "", "In progress", "no", ""])
     check("device row: its door, notes joined", lambda: reports.item_row(project.doors["D101"].devices[0]),
-          ["CR-101", "", "Device", "Main Lobby", "D101", "Not started", "no", "needs a new back box | check strike"])
+          ["CR-101", "", "Device", "", "Main Lobby", "D101", "Not started", "no", "needs a new back box | check strike"])
     check("camera row", lambda: reports.item_row(project.cameras["CAM-01"]),
-          ["CAM-01", "", "Camera", "Parking Lot, north", "", "Complete", "yes", ""])
+          ["CAM-01", "", "Camera", "Dome", "Parking Lot, north", "", "Complete", "yes", ""])
     check("device not on a door", lambda: reports.item_row(Device("DU-1", "Duress button")),
-          ["DU-1", "", "Device", "", "", "Not started", "no", ""])
-    check("8 values, all strings (step 7)", lambda: [type(v) for v in reports.item_row(project.doors["D101"])], [str] * 8)
+          ["DU-1", "", "Device", "", "", "", "Not started", "no", ""])
+    check("9 values, all strings (step 7; Camera code added 2026-12-13)",
+          lambda: [type(v) for v in reports.item_row(project.doors["D101"])], [str] * 9)
 
     print("\n--- export_csv ---")
     TEMP_FILE = TEMP / "test.csv"
@@ -149,7 +150,10 @@ try:
     check("header first", lambda: read_csv(TEMP_FILE)[0], reports.CSV_HEADER)
     check("one line per item", lambda: [row[0] for row in read_csv(TEMP_FILE)[1:]],
           ids(items))
-    check("a comma in a value survives", lambda: read_csv(TEMP_FILE)[-1][3], "Parking Lot, north")
+    check("Camera code column: a camera's code, blank for doors and devices",
+          lambda: (reports.CSV_HEADER[3], [row[3] for row in read_csv(TEMP_FILE)[1:]]),
+          ("Camera code", ["", "", "", "", "Dome"]))
+    check("a comma in a value survives", lambda: read_csv(TEMP_FILE)[-1][4], "Parking Lot, north")   # column 4 since Camera code
     check("no blank lines between rows", lambda: len(TEMP_FILE.read_text().splitlines()), 6)
     check("no items -> just the header, returns 0",
           lambda: (reports.export_csv([], TEMP_FILE), read_csv(TEMP_FILE)), (0, [reports.CSV_HEADER]))

@@ -52,8 +52,10 @@ from proxgress.ui import item_kind
 
 KINDS = {"Door": Door, "Device": Device, "Camera": Camera}
 
-CSV_HEADER = ["ID", "CAD ID", "Type", "Location", "Door", "Stage", "Complete", "Notes"]
+CSV_HEADER = ["ID", "CAD ID", "Type", "Camera code", "Location", "Door", "Stage", "Complete", "Notes"]
 # STEP 7: add "CAD ID" as the 2nd column (right after "ID"). Then item_row needs 8 values.
+# (2026-12-13, Claude, at Joseph's request) "Camera code" after "Type": KBO, KBW... for a
+# camera, "" for anything else. Now 9 values.
 
 EXPORT_DIR = DATA_DIR / "exports"     # inside data/, so git never uploads an export
 
@@ -130,7 +132,8 @@ def item_row(item):
     complete = "yes" if item.is_complete() else "no"
     notes = " | ".join(item.notes)
     cad = item.cad_id if isinstance(item, Door) else ""
-    row = [name, cad, type_kind, location, door, stage, complete, notes]
+    code = item.camera_type if isinstance(item, Camera) else ""     # (2026-12-13)
+    row = [name, cad, type_kind, code, location, door, stage, complete, notes]
     return row
 
 

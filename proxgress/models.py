@@ -469,9 +469,21 @@ class Camera(InstallItem):
         cam.switch              -> "DH01.01.1.R1"
         cam.mount_height        -> "7' - 10\""
         cam.matches("kbw")      -> True    (also searches camera_type)
+        cam.name                -> "KBW-0140"
+
+    NAMES (added by Claude, 2026-12-13, at Joseph's request): a camera is shown with its
+    type code in front, as on the drawings: "KBO-0001". The ID stays "0001" (the key).
+    The codes (KBO, KBW, KER, KCW, KBH...) are explained on the drawing set's LEGEND sheet.
     """
 
     STAGES = CAMERA_STAGES
+
+    @property
+    def name(self):
+        """ "<type>-<ID>", e.g. "KBO-0001"; just the ID when the type is blank."""
+        if self.camera_type:
+            return f"{self.camera_type}-{self.item_id}"
+        return self.item_id
 
     def __init__(self, camera_id, camera_type="", location="", switch="", mount_height=""):
         super().__init__(camera_id)
@@ -481,7 +493,8 @@ class Camera(InstallItem):
         self.mount_height = mount_height
 
     def matches(self, text):
-        return super().matches(text) or text.lower() in self.camera_type.lower()
+        return (super().matches(text) or text.lower() in self.camera_type.lower()
+                or text.lower() in self.name.lower())     # (2026-12-13) "kbo-0001" finds it too
 
     def to_dict(self):
         """Everything InstallItem saves, PLUS "camera_type", "switch" and "mount_height"."""
