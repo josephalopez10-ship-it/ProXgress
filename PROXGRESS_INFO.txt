@@ -122,6 +122,15 @@ to it):
                                                          (PREVIOUS_STAGE)
   next_stage_name(), previous_stage_name(), is_constrained().
   Old saved stages (Rough-in, Tested...) load as "In progress" (OLD_STAGES).
+
+  A DOOR'S STAGE FOLLOWS ITS DEVICES (2026-12-13, at Joseph's request):
+    any device Constrained -> door Constrained; every device Complete -> door
+    Complete; otherwise In progress once any device has started (or if the
+    door was Complete/Constrained). Runs on every device stage change (stage
+    is a property; Device.stage_changed -> Door.sync_with_devices), when a
+    device is added (GUI, terminal, import) or removed (Door.remove_device).
+    Undo works too. A door can still be set by hand; the next device change
+    re-checks it. Loading a project doesn't change any stage.
   The old 8/7/9-stage lists are in git history before 2026-12-13.
 
 
@@ -357,17 +366,17 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-13 (doors/devices, standard devices, 4 stages, camera names):
-  check_models.py    73 pass
+Status on 2026-12-13 (... 4 stages, camera names, door follows devices):
+  check_models.py    83 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
-  check_menu.py      61 pass
-  check_import.py    67 pass   (uses a made-up PDF, never real drawings)
+  check_menu.py      62 pass
+  check_import.py    68 pass   (uses a made-up PDF, never real drawings)
   check_reports.py   47 pass
   check_loose.py     35 pass
   check_cad.py       34 pass
-  check_gui.py       159 pass  (no window opens)
-  Total: 528 pass, 0 fail.
+  check_gui.py       163 pass  (no window opens)
+  Total: 544 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -430,6 +439,12 @@ Status on 2026-12-13 (doors/devices, standard devices, 4 stages, camera names):
             checks. All 527 checks pass.
             CSV export: a "Camera code" column after Type (Claude, at
             Joseph's request). All 528 checks pass.
+            A door's stage follows its devices (Claude, at Joseph's
+            request): Constrained if any device is, Complete when all are.
+            Changed Joseph's code to use Door.remove_device (gui.py
+            delete_item_from_project, main.py delete_item) and to re-check
+            the door after adding a device (add_item_to_project,
+            main.py add_device). 16 new checks. All 544 checks pass.
 
 
 -------------------------------------------------------------------------------

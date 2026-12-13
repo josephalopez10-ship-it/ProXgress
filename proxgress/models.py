@@ -155,6 +155,21 @@ class InstallItem:
         self.stage = stage
         self.notes = []
 
+    # (2026-12-13) stage is a property, so EVERY way of changing it (advance, set_stage,
+    # go_back, or plain item.stage = 2 as the GUI's Undo does) runs stage_changed().
+    # A Device uses that to update its door (see DOOR STAGE FOLLOWS ITS DEVICES in Door).
+    @property
+    def stage(self):
+        return self._stage
+
+    @stage.setter
+    def stage(self, value):
+        self._stage = value
+        self.stage_changed()
+
+    def stage_changed(self):
+        """Called after every stage change. Nothing to do for most items; Device overrides it."""
+
     def stage_name(self):
         """Return the name of the current stage."""
         return self.STAGES[self.stage]
@@ -287,6 +302,16 @@ class Door(InstallItem):
             door 131.2 with a CARD READER labelled CFS31X-152   -> "131.2 - CFS31X-152"
         No card reader with a label -> any device's label (e.g. an iris-only door),
         then the CAD ID, then just the number.
+
+    DOOR STAGE FOLLOWS ITS DEVICES (added by Claude, 2026-12-13, at Joseph's request)
+        Whenever one of its devices changes stage (or one is added or removed: see
+        remove_device), sync_with_devices() updates the door:
+            any device Constrained          -> the door is Constrained
+            every device Complete           -> the door is Complete
+            otherwise                       -> In progress, if any device has started or the
+                                               door was Complete/Constrained; else unchanged
+        The door can still be set by hand; the next device change re-checks it.
+        Loading a saved project doesn't run it (devices are linked with add_device).
     """
 
     STAGES = DOOR_STAGES
@@ -325,6 +350,28 @@ class Door(InstallItem):
     def add_device(self, device):
         self.devices.append(device)
         device.door = self
+
+    def remove_device(self, device):
+        """(2026-12-13) Take a device off this door, then re-check the door's stage."""
+        self.devices.remove(device)
+        device.door = None
+        self.sync_with_devices()
+
+    def sync_with_devices(self):
+        """(2026-12-13) Set the door's stage from its devices' stages (see the class docstring)."""
+        if not self.devices:
+            return
+        stages = [device.stage_name() for device in self.devices]
+        if "Constrained" in stages:
+            new = "Constrained"
+        elif all(stage == "Complete" for stage in stages):
+            new = "Complete"
+        elif self.stage_name() in ("Complete", "Constrained") or any(s != "Not started" for s in stages):
+            new = "In progress"
+        else:
+            return                            # nothing has started: leave the door alone
+        if new != self.stage_name():
+            self.set_stage(new)
 
     def to_dict(self):
         """Everything InstallItem saves, PLUS "devices": a list of each device's to_dict().
@@ -392,6 +439,13 @@ class Device(InstallItem):
     """
 
     STAGES = DEVICE_STAGES
+
+    def stage_changed(self):
+        """(2026-12-13) A device on a door updates the door's stage (see Door.sync_with_devices).
+        getattr: during __init__ the stage is set before self.door exists."""
+        door = getattr(self, "door", None)
+        if door is not None:
+            door.sync_with_devices()
 
     def __init__(self, device_id, device_type, label=""):
         super().__init__(device_id)

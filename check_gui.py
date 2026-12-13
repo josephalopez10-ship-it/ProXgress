@@ -1200,6 +1200,47 @@ try:
     check("row subtitle counts devices (and skips blanks)", device_count_subtitle,
           ("Door · Roof · 2 devices", "Door · Hall"))
 
+    print("\n--- a door's stage follows its devices (added by Claude, 2026-12-13) ---")
+
+    def arrow_to_complete():
+        app, page = items_page()
+        app.project.doors["2"].devices[0].set_stage("In progress")
+        row_for(app, "2").on_click(None)
+        device_tiles(app)[0].trailing.on_click(None)         # RDR-2: In progress -> Complete
+        return (storage.load_project("SITE", TEMP).doors["2"].stage_name(),
+                row_for(app, "2").trailing.value, app.next_button.disabled)
+    check("door's only device made Complete -> door Complete (saved, row and panel)", arrow_to_complete,
+          ("Complete", "Complete", True))
+
+    def device_constrained():
+        app, page = items_page()
+        open_item(app, "RDR-2")
+        app.constrained_button.on_click(None)
+        row = row_for(app, "2")
+        after = (storage.load_project("SITE", TEMP).doors["2"].stage_name(), row.trailing.value, row.leading.color)
+        page.dialogs[-1].on_action(None)                       # Undo
+        return after, storage.load_project("SITE", TEMP).doors["2"].stage_name()
+    check("a device Constrained -> door Constrained; Undo puts the door back", device_constrained,
+          (("Constrained", "Constrained", theme.CONSTRAINED), "In progress"))
+
+    def added_to_complete_door():
+        app, page = items_page()
+        app.add_item_to_project("Device", vals(id="DC-1", type="DOOR CONTACT", door="1"))
+        return app.project.doors["1"].stage_name()
+    check("a new device on a Complete door -> door In progress", added_to_complete_door, "In progress")
+
+    def deleted_constrained_device():
+        app, page = items_page()
+        app.project.doors["2"].add_device(Device("DC-2", "DOOR CONTACT"))
+        app.project.doors["2"].devices[1].set_stage("Complete")
+        app.project.doors["2"].devices[0].set_stage("Constrained")
+        open_item(app, "RDR-2")
+        bin_button(app).on_click(None)
+        page.dialogs[-1].actions[1].on_click(None)              # Delete
+        return storage.load_project("SITE", TEMP).doors["2"].stage_name()
+    check("deleting the constrained device -> door Complete (its other device is)", deleted_constrained_device,
+          "Complete")
+
     print("\n--- finished parts (new project, navigation) ---")
 
     def created():

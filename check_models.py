@@ -153,6 +153,52 @@ def run_checks():
     check("is_constrained", lambda: (lambda c: (c.is_constrained(), c.set_stage("Constrained"), c.is_constrained()))(
           Camera("1")), (False, None, True))
     check("Camera.matches (type)", lambda: Camera("0140", camera_type="KBW").matches("kbw"), True)
+    print("\n--- a door's stage follows its devices (added 2026-12-13) ---")
+
+    def door_with(*stages, door_stage="Not started"):
+        """Door D1 at door_stage with one device per stage in stages (linked, as loading does)."""
+        door = Door("D1")
+        door.set_stage(door_stage)
+        for n, stage in enumerate(stages):
+            device = Device(f"X{n}", "LOCK")
+            device.set_stage(stage)
+            door.add_device(device)
+        return door
+
+    def after_change(door, index, stage):
+        door.devices[index].set_stage(stage)
+        return door.stage_name()
+    check("last device Complete -> door Complete",
+          lambda: after_change(door_with("Complete", "In progress"), 1, "Complete"), "Complete")
+    check("one device Constrained -> door Constrained",
+          lambda: after_change(door_with("Complete", "In progress"), 1, "Constrained"), "Constrained")
+    check("Constrained wins over Complete",
+          lambda: after_change(door_with("Constrained", "In progress"), 1, "Complete"), "Constrained")
+    check("constraint cleared -> door back to In progress",
+          lambda: after_change(door_with("Constrained", "Complete", door_stage="Constrained"), 0, "In progress"),
+          "In progress")
+    check("a device starts -> a Not started door goes In progress",
+          lambda: after_change(door_with("Not started", "Not started"), 0, "In progress"), "In progress")
+    check("a device goes back from Complete -> door no longer Complete",
+          lambda: after_change(door_with("Complete", "Complete", door_stage="Complete"), 0, "In progress"),
+          "In progress")
+
+    def undo_style():
+        door = door_with("Complete", "In progress")
+        door.devices[1].stage = 3                   # plain assignment, as the GUI's Undo does
+        return door.stage_name()
+    check("plain item.stage = ... updates the door too", undo_style, "Complete")
+
+    def removed():
+        door = door_with("Complete", "Constrained", door_stage="Constrained")
+        door.remove_device(door.devices[1])
+        return door.stage_name(), [d.item_id for d in door.devices]
+    check("removing the constrained device -> door Complete (the rest are)", removed, ("Complete", ["X0"]))
+    check("loading doesn't change a door (add_device doesn't sync)",
+          lambda: door_with("Complete", door_stage="In progress").stage_name(), "In progress")
+    check("a loose device has no door to update",
+          lambda: (lambda d: (d.set_stage("Constrained"), d.stage_name())[1])(Device("L1", "DURESS")), "Constrained")
+
     check("Camera name: type code in front (2026-12-13)",
           lambda: (Camera("0140", camera_type="KBW").name, Camera("0140").name), ("KBW-0140", "0140"))
     check("Camera.matches its whole name", lambda: Camera("0140", camera_type="KBW").matches("kbw-01"), True)

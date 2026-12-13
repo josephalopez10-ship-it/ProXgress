@@ -263,6 +263,7 @@ def import_rows(project, rows):
             seen.add(item_id)
             report["devices_added"] += 1
             report["standard_added"] += 1
+        door.sync_with_devices()          # (2026-12-13) new devices can change the door's stage
     return report                                 # after ALL rows: hand back the scoreboard
 
 

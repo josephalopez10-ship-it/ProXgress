@@ -99,6 +99,9 @@ check("adds a device to the door", scenario(main.add_device, ["D102", "REX-102",
 check("device gets the door's number and location", scenario(main.add_device, ["D102", "REX-102", "REX"],
       lambda p, r, o: (p.doors["D102"].devices[0].door_number, p.doors["D102"].devices[0].location)),
       ("D102", "Server Room"))
+check("a new device on a Complete door -> door In progress (2026-12-13)",
+      scenario(main.add_device, ["D101", "REX-101", "REX"], lambda p, r, o: p.doors["D101"].stage_name()),
+      "In progress")
 check("unknown door -> message, False", scenario(main.add_device, ["D999", "X", "Y"],
       lambda p, r, o: (r, "no door D999" in o)), (False, True))
 check("empty device ID -> False", scenario(main.add_device, ["D102", "", ""],

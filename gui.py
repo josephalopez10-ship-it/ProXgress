@@ -1245,6 +1245,7 @@ class ProXgressApp:
                 if values["door"] not in self.project.doors:
                     raise ValueError(f"no door {values['door']}")
                 self.project.doors[values["door"]].add_device(device)
+                device.door.sync_with_devices()    # (2026-12-13) a new device can change the door's stage
             else:
                 device.location = values["location"]
                 self.project.add_device(device)
@@ -1469,7 +1470,7 @@ class ProXgressApp:
         elif item.door is None:
             self.project.delete_device(item.item_id)
         else:
-            item.door.devices.remove(item)
+            item.door.remove_device(item)      # (2026-12-13) also re-checks the door's stage
 
     def confirm_delete_item(self, e):
         """STEP 8i. The pop-up's Delete button.

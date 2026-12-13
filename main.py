@@ -215,6 +215,7 @@ def add_device(project):
             return False
         return True
     project.doors[number].add_device(device)         # with a door: same as before
+    project.doors[number].sync_with_devices()        # (2026-12-13, Claude) a new device can change the door's stage
     return True
 
 
@@ -324,7 +325,7 @@ def delete_item(project):
     elif item.door is None:
         project.delete_device(item.item_id)
     else:
-        project.doors[item.door_number].devices.remove(item)
+        project.doors[item.door_number].remove_device(item)   # (2026-12-13, Claude) re-checks the door's stage
     return True
 
 

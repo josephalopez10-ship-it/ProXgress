@@ -219,6 +219,18 @@ def old_door_filled():
     project.doors["D1"].add_device(Device("AC-001", "CARD READER"))
     _, report = imported(rows=[CAM_DOME], project=project)        # any re-import
     return report["standard_added"], [d.item_id for d in project.doors["D1"].devices]
+def complete_door_reimported():
+    project = Project("TEST")                 # D1 finished, with its reader, contact, lock and REX
+    project.add_door(Door("D1"))
+    for device in (Device("AC-001", "CARD READER"), Device("D1-DC", "DOOR CONTACT"),
+                   Device("D1-LOCK", "LOCK"), Device("D1-REX", "REX")):
+        device.set_stage("Complete")
+        project.doors["D1"].add_device(device)
+    project.doors["D1"].set_stage("Complete")
+    imported(rows=[al_row("D1", "ALARM SOUNDER", "009")], project=project)   # a new device on it
+    return project.doors["D1"].stage_name()
+check("a new device on a Complete door -> door In progress (2026-12-13)", complete_door_reimported,
+      "In progress")
 check("a door already in the project gets them on the next import", old_door_filled,
       (3, ["AC-001", "D1-DC", "D1-LOCK", "D1-REX"]))
 
