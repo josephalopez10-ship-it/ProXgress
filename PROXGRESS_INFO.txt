@@ -173,6 +173,21 @@ side-by-side tables, so tables are used.
     that don't have one yet (the report says "Reader labels filled in: N")
     and never overwrites one. Projects imported before 2026-12-13 have no
     labels: re-import the schedule pages once to add them.
+    A re-import that ONLY fills in labels can be applied too (GUI button "Fill in N
+    labels"; the terminal asks to confirm as usual). Fixed 2026-12-13: before, both
+    said "Nothing new to import." and the labels were never saved.
+  - STANDARD DOOR DEVICES (2026-12-13, at Joseph's request): every reader door
+    has a door contact and a lock, and a one-reader door a REX too, even when
+    the schedule doesn't list them:
+      1 card reader                          -> door contact, lock, REX
+      2 card readers, or card reader + iris  -> door contact, lock
+      no reader, rack reader only, iris only -> nothing
+    A device the schedule already has counts (types containing CONTACT,
+    LOCK/STRIKE, REX/REQUEST TO EXIT), so only missing ones are added, with
+    IDs from the door: "131.2-DC", "131.2-LOCK", "131.2-REX" (types DOOR
+    CONTACT, LOCK, REX). They count in "Devices added", with a line under it
+    saying how many were standard. Every door in the project is checked on
+    each import, so a re-import fills in doors imported before this rule.
   - A report prints at the end: doors / devices / cameras added, added without
     a door, duplicates, skipped rows.
   - Door CAD IDs only appear as tags on the floor plans (no table links them
@@ -188,7 +203,8 @@ side-by-side tables, so tables are used.
     importer only skips duplicates; it does not check building codes or
     other fields.
 
-Functions: clean, parse_row, device_item_id, device_label, import_rows, read_pdf_rows,
+Functions: clean, parse_row, device_item_id, device_label,
+standard_devices_needed, import_rows, read_pdf_rows,
 parse_page_range, format_report.
 
 Reference run on a real drawing set (18 schedule pages): ~2,290 rows read in
@@ -313,6 +329,8 @@ GUI build steps:
   the door's panel instead of the Items list (see Items and Detail above).
   Real-window test rerun the same day: 27 steps, no errors; the device list
   was moved above the stage list so it's seen without scrolling.
+  Standard door devices on import (same day, Claude, at Joseph's request):
+  see section 7.
   Then the GUI does everything the terminal app does. NOT part of
   "finished": the web version, import row checking, bulk stage updates,
   and the two model fixes in section 14.
@@ -324,17 +342,17 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-13 (doors and their devices finished):
+Status on 2026-12-13 (doors and their devices + standard door devices):
   check_models.py    65 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
   check_menu.py      61 pass
-  check_import.py    59 pass   (uses a made-up PDF, never real drawings)
+  check_import.py    67 pass   (uses a made-up PDF, never real drawings)
   check_reports.py   46 pass
   check_loose.py     35 pass
   check_cad.py       34 pass
-  check_gui.py       150 pass  (no window opens)
-  Total: 502 pass, 0 fail.
+  check_gui.py       151 pass  (no window opens)
+  Total: 511 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -380,6 +398,12 @@ Status on 2026-12-13 (doors and their devices finished):
             add_item_to_project, edit_item_in_project (label box).
             20 new checks (6 import, 14 GUI); existing checks updated for
             door devices no longer being rows. All 502 checks pass.
+            Standard door devices (Claude, at Joseph's request): the import
+            adds the door contact / lock / REX every reader door has (see
+            section 7). Also fixed: a re-import that only fills in labels
+            couldn't be applied (gui.py show_import_preview, and one line
+            of Joseph's main.py import_pdf). Existing import checks updated
+            for the extra devices; 9 new checks. All 511 checks pass.
 
 
 -------------------------------------------------------------------------------
@@ -422,6 +446,10 @@ Drawings and job data describe client security systems.
     the item in memory and is saved with the next change. Fix: rename
     first, as gui.py's edit_item_in_project does.
   - Moving a device to a different door (GUI and terminal).
+  - Standard door devices are only added by an import. Adding a reader by
+    hand (Add item) doesn't add them, and a re-import puts back a standard
+    device that was deleted. A door that gets a 2nd reader after it already
+    got a REX keeps the REX.
   - Small display tidy-up (Joseph's code): a loose device's details()
     includes an empty "Door:" line (Device.details in models.py). The GUI
     panel now hides "Door:" lines, but the terminal app still shows it.

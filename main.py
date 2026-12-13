@@ -463,7 +463,8 @@ def import_pdf(project):
     for line in importer.format_report(report):
         console.print(line)
 
-    if report["doors_added"] + report["devices_added"] + report["cameras_added"] == 0:  # the + are adding all of these together since they are all integers
+    # (2026-12-13, Claude) labels_added: a re-import that only fills in reader labels still counts
+    if report["doors_added"] + report["devices_added"] + report["cameras_added"] + report["labels_added"] == 0:  # the + are adding all of these together since they are all integers
         console.print("Nothing new to import.")
         return False
     answer = input(f"Import {path}? Type yes to confirm: ").strip()

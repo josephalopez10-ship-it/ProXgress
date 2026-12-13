@@ -972,14 +972,17 @@ class ProXgressApp:
         """Swap the pop-up's contents for the preview report, with Import / Cancel buttons."""
         lines = [ft.Text(line, size=13) for line in importer.format_report(report)]
         total = added_total(report)
-        if total == 0:
+        # (2026-12-13) A re-import can change nothing but reader labels: that still needs applying.
+        labels = report.get("labels_added", 0)
+        if total == 0 and labels == 0:
             note = ft.Text("Nothing new to import.", weight=ft.FontWeight.BOLD)
             actions = [ft.FilledButton("Close", on_click=self.close_import)]
         else:
             note = ft.Text("Nothing has changed yet. Import to add these to the project.",
                            weight=ft.FontWeight.BOLD)
             actions = [ft.TextButton("Cancel", on_click=self.close_import),
-                       ft.FilledButton(f"Import {total} items", icon=ft.Icons.DOWNLOAD_DONE,
+                       ft.FilledButton(f"Import {total} items" if total else f"Fill in {labels} labels",
+                                       icon=ft.Icons.DOWNLOAD_DONE,
                                        on_click=self.apply_import)]
         self.import_box.title = ft.Text("Import preview")
         # The list of devices without a door can be long: this part scrolls, the note doesn't.

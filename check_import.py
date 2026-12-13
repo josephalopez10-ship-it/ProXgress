@@ -9,7 +9,7 @@ from pathlib import Path
 
 from fake_pdf import make_test_pdf
 from proxgress import importer
-from proxgress.models import Camera, Door, Project
+from proxgress.models import Camera, Device, Door, Project
 
 
 def check(name, get_result, expected):
@@ -92,7 +92,8 @@ check("same alarm number, other board", lambda: importer.device_item_id(importer
 
 print("\n--- import_rows ---")
 check("doors added (D101, and G1 from the alarm schedule)", lambda: imported()[1]["doors_added"], 2)
-check("devices added (5 on doors + 2 loose, step 6)", lambda: imported()[1]["devices_added"], 7)
+check("devices added (5 on doors + 2 loose, step 6, + D101's lock, 2026-12-13)",
+      lambda: imported()[1]["devices_added"], 8)
 check("cameras added", lambda: imported()[1]["cameras_added"], 2)
 check("duplicates", lambda: imported()[1]["duplicates"], ["AC-017"])
 check("not on a door", lambda: imported()[1]["not_on_a_door"],
@@ -103,8 +104,9 @@ check("step 6: no-door rows become loose devices", lambda: list(imported()[0].de
 check("step 6: loose device type kept, no location, no door",
       lambda: (lambda d: (d.device_type, d.location, d.door_number))(imported()[0].devices["LNL-1100-1/050"]),
       ("POWER FAIL", "", ""))
-check("door D101 got its 4 devices", lambda: [d.item_id for d in imported()[0].doors["D101"].devices],
-      ["AC-017", "AC-018", "LNL-1100-1/004", "LNL-1200-1/004"])
+check("door D101 got its 4 devices (+ its lock: card + iris reader, contact already listed)",
+      lambda: [d.item_id for d in imported()[0].doors["D101"].devices],
+      ["AC-017", "AC-018", "LNL-1100-1/004", "LNL-1200-1/004", "D101-LOCK"])
 check("devices are linked to their door", lambda: imported()[0].doors["G1"].devices[0].door_number, "G1")
 check("device type kept", lambda: imported()[0].doors["D101"].devices[1].device_type, "IRIS READER")
 check("camera fields", lambda: (lambda c: (c.camera_type, c.switch, c.mount_height))(
@@ -115,7 +117,7 @@ def existing_door_kept():
     project.add_door(Door("D101", "Main Lobby"))
     project, report = imported(project=project)
     return report["doors_added"], project.doors["D101"].location, len(project.doors["D101"].devices)
-check("existing door is reused, not replaced", existing_door_kept, (1, "Main Lobby", 4))
+check("existing door is reused, not replaced", existing_door_kept, (1, "Main Lobby", 5))
 
 def existing_camera():
     project = Project("TEST")
@@ -137,12 +139,13 @@ check("step 6: a repeated loose row is a duplicate", loose_repeat,
       (1, ["LNL-1100-1/050"], ["LNL-1100-1/050"]))
 check("empty list -> empty report", lambda: imported(rows=[])[1],
       {"doors_added": 0, "devices_added": 0, "cameras_added": 0, "duplicates": [],
-       "not_on_a_door": [], "ignored": 0, "labels_added": 0})
+       "not_on_a_door": [], "ignored": 0, "labels_added": 0, "standard_added": 0})
 
 print("\n--- reader labels (DOOR TYPE + DEVICE ID; added 2026-12-13) ---")
 check("an access control device gets door type + ID as its label",
       lambda: [(d.item_id, d.label) for d in imported()[0].doors["D101"].devices],
-      [("AC-017", "X1-017"), ("AC-018", "X2-018"), ("LNL-1100-1/004", ""), ("LNL-1200-1/004", "")])
+      [("AC-017", "X1-017"), ("AC-018", "X2-018"), ("LNL-1100-1/004", ""), ("LNL-1200-1/004", ""),
+       ("D101-LOCK", "")])
 check("the door is named after its CARD READER's label (not the iris reader's)",
       lambda: imported()[0].doors["D101"].name, "D101 - X1-017")
 check("a door with no access control devices keeps its plain number",
@@ -169,6 +172,56 @@ def label_kept():
     return report["labels_added"], project.doors["D101"].name
 check("a label that's already set is left alone", label_kept, (0, "D101 - MY-LABEL"))
 
+print("\n--- standard door devices (door contact, lock, REX; added 2026-12-13) ---")
+
+def ac_row(door, device_type, number):
+    return ["ACCESS CONTROL", "TST1", "MDF", "MDF.E1", "IDF2", door, device_type, "X1", number,
+            "2C", "Z-9", "1", "", ""]
+
+def al_row(door, device_type, number):
+    return ["ALARM", "TST1", "MDF", "MDF.E1", "IDF2", "LNL-1100-1", door, device_type, "X", number,
+            "C", "Z-9", "4", "", ""]
+
+def door_devices(*rows, door="D1"):
+    project, report = imported(rows=list(rows))
+    return [(d.item_id, d.device_type) for d in project.doors[door].devices]
+
+check("1 card reader -> door contact, lock and REX", lambda: door_devices(ac_row("D1", "CARD READER", "001")),
+      [("AC-001", "CARD READER"), ("D1-DC", "DOOR CONTACT"), ("D1-LOCK", "LOCK"), ("D1-REX", "REX")])
+check("a contact on the schedule counts (DOOR/GATE CONTACT): only lock + REX added",
+      lambda: [i for i, t in door_devices(ac_row("D1", "CARD READER", "001"), al_row("D1", "DOOR/GATE CONTACT", "002"))],
+      ["AC-001", "LNL-1100-1/002", "D1-LOCK", "D1-REX"])
+check("2 card readers -> door contact and lock, no REX",
+      lambda: [i for i, t in door_devices(ac_row("D1", "CARD READER", "001"), ac_row("D1", "CARD READER", "002"))],
+      ["AC-001", "AC-002", "D1-DC", "D1-LOCK"])
+check("card reader + iris reader -> door contact and lock, no REX",
+      lambda: [i for i, t in door_devices(ac_row("D1", "CARD READER", "001"), ac_row("D1", "IRIS READER", "002"))],
+      ["AC-001", "AC-002", "D1-DC", "D1-LOCK"])
+check("rack reader, iris reader alone, or no reader -> nothing added",
+      lambda: (door_devices(ac_row("D1", "RACK READER", "001")), door_devices(ac_row("D1", "IRIS READER", "001")),
+               door_devices(al_row("D1", "ALARM SOUNDER", "001"))),
+      ([("AC-001", "RACK READER")], [("AC-001", "IRIS READER")], [("LNL-1100-1/001", "ALARM SOUNDER")]))
+check("a lock / strike or REX on the schedule counts too",
+      lambda: [i for i, t in door_devices(ac_row("D1", "CARD READER", "001"), al_row("D1", "ELECTRIC STRIKE", "002"),
+                                          al_row("D1", "REQUEST TO EXIT", "003"))],
+      ["AC-001", "LNL-1100-1/002", "LNL-1100-1/003", "D1-DC"])
+
+def standard_twice():
+    project, first = imported(rows=[ac_row("D1", "CARD READER", "001")])
+    _, second = imported(rows=[ac_row("D1", "CARD READER", "001")], project=project)
+    return first["standard_added"], first["devices_added"], second["standard_added"], second["devices_added"]
+check("counted in standard_added and devices_added; a re-import adds them once only", standard_twice,
+      (3, 4, 0, 0))
+
+def old_door_filled():
+    project = Project("TEST")                 # imported before this rule: a reader and nothing else
+    project.add_door(Door("D1"))
+    project.doors["D1"].add_device(Device("AC-001", "CARD READER"))
+    _, report = imported(rows=[CAM_DOME], project=project)        # any re-import
+    return report["standard_added"], [d.item_id for d in project.doors["D1"].devices]
+check("a door already in the project gets them on the next import", old_door_filled,
+      (3, ["AC-001", "D1-DC", "D1-LOCK", "D1-REX"]))
+
 print("\n--- read_pdf_rows (made-up test PDF) ---")
 with tempfile.TemporaryDirectory() as tmp:
     pdf_path = Path(tmp) / "test_schedule.pdf"
@@ -179,7 +232,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("cells come through intact", lambda: [importer.clean(c) for c in importer.read_pdf_rows(pdf_path)[0]],
           AC_READER)
     check("rows work with import_rows", lambda: importer.import_rows(Project("T"), importer.read_pdf_rows(pdf_path))
-          ["devices_added"], 2)
+          ["devices_added"], 4)                    # + D101's lock and REX (2026-12-13)
 
     print("\n--- read_pdf_rows with pages (step 4c) ---")
     check("pages=None reads every page", lambda: len(importer.read_pdf_rows(pdf_path, None)), 3)
@@ -226,8 +279,9 @@ check("page 0 -> ValueError", lambda: bad("0-5"), "bad page range: 0-5")
 
 print("\n--- format_report ---")
 check("report lines", lambda: importer.format_report(imported()[1]),
-      ["Doors added: 2", "Devices added: 7", "Cameras added: 2", "Duplicates skipped: 1",
-       "Added without a door: 2", "  AC-019 CARD READER", "  LNL-1100-1/050 POWER FAIL"])
+      ["Doors added: 2", "Devices added: 8", "  of those, standard door contacts / locks / REXes: 1",
+       "Cameras added: 2", "Duplicates skipped: 1", "Added without a door: 2",
+       "  AC-019 CARD READER", "  LNL-1100-1/050 POWER FAIL"])
 check("nothing skipped -> no extra lines", lambda: importer.format_report(imported(rows=[CAM_DOME])[1]),
       ["Doors added: 0", "Devices added: 0", "Cameras added: 1", "Duplicates skipped: 0",
        "Added without a door: 0"])

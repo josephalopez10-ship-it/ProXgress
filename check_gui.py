@@ -422,7 +422,8 @@ try:
         app, page = alpha_app()
         rows, report = app.preview_import(str(PDF), "")
         return len(rows), counts(report)
-    check("reads every page: 5 rows -> 1 door, 4 devices, 1 camera", previewed, (5, (1, 4, 1)))
+    check("reads every page: 5 rows -> 1 door, 4 devices (+ the door's lock), 1 camera", previewed,
+          (5, (1, 5, 1)))
 
     def one_page():
         app, page = alpha_app()
@@ -441,7 +442,7 @@ try:
         app, page = alpha_app()
         rows, report = app.preview_import(f"  '{PDF}' ", "1-2")
         return counts(report)
-    check("a path in quotes, with spaces round it, still works", quoted, (1, 4, 1))
+    check("a path in quotes, with spaces round it, still works", quoted, (1, 5, 1))
 
     def raises(path, page_text):
         def run():
@@ -473,7 +474,7 @@ try:
         read(app, str(PDF))
         box = page.dialogs[-1]
         return box.title.value, box.actions[-1].content, len(app.pending_rows)
-    check("Read PDF -> preview, Import 6 items, rows kept", preview_shown, ("Import preview", "Import 6 items", 5))
+    check("Read PDF -> preview, Import 6 items, rows kept", preview_shown, ("Import preview", "Import 7 items", 5))
 
     def error_shown():
         app, page = alpha_app()
@@ -494,19 +495,19 @@ try:
     def applied():
         app, page = alpha_app()
         read(app, str(PDF))
-        page.dialogs[-1].actions[-1].on_click(None)         # click Import 6 items
+        page.dialogs[-1].actions[-1].on_click(None)         # click Import 7 items
         on_disk = storage.load_project("ALPHA", TEMP)
         return (len(app.project.all_items()), len(on_disk.all_items()), sorted(on_disk.doors),
                 app.pending_rows)
-    check("Import: added to the project AND saved; rows forgotten", applied, (8, 8, ["1", "2", "D101"], None))
+    check("Import: added to the project AND saved; rows forgotten", applied, (9, 9, ["1", "2", "D101"], None))
 
     def after_import():
         app, page = alpha_app()
         read(app, str(PDF))
         page.dialogs[-1].actions[-1].on_click(None)
         return [type(d).__name__ for d in page.dialogs], page.dialogs[-1].content.value, shown(app)[1].value
-    check("pop-up closed, 'Imported 6 items.' message, dashboard redrawn", after_import,
-          (["SnackBar"], "Imported 6 items.", "ALPHA: 1 of 8 complete (12.5%)"))
+    check("pop-up closed, 'Imported 7 items.' message, dashboard redrawn", after_import,
+          (["SnackBar"], "Imported 7 items.", "ALPHA: 1 of 9 complete (11.1%)"))
 
     def twice():
         app, page = alpha_app()
@@ -518,6 +519,23 @@ try:
         return box.content.controls[0].value, [b.content for b in box.actions]
     check("the same PDF again -> Nothing new to import, just a Close button", twice,
           ("Nothing new to import.", ["Close"]))
+
+    def labels_only():
+        """(2026-12-13) A project imported before labels existed: a re-import only fills in labels."""
+        app, page = alpha_app()
+        read(app, str(PDF))
+        page.dialogs[-1].actions[-1].on_click(None)
+        page.dialogs.clear()
+        for device in app.project.doors["D101"].devices:
+            device.label = ""
+        storage.save_project(app.project, TEMP)
+        read(app, str(PDF))
+        box = page.dialogs[-1]
+        buttons = [b.content for b in box.actions]
+        box.actions[-1].on_click(None)
+        return buttons, storage.load_project("ALPHA", TEMP).doors["D101"].name
+    check("a re-import that only fills in labels can still be applied", labels_only,
+          (["Cancel", "Fill in 2 labels"], "D101 - X1-017"))
 
     print("\n--- 8f: export_file_name ---")
     check("blank -> the project's name", lambda: gui.export_file_name("", "ALPHA"), "ALPHA.csv")

@@ -231,9 +231,9 @@ def already_imported(p):
 
 check("confirm -> imports, True", imp([PDF, "", "yes"],
       lambda p, r, o: (r, [d.item_id for d in p.doors["D300"].devices], list(p.cameras)[-1])),
-      (True, ["AC-030", "LNL-1100-1/031"], "0300"))
+      (True, ["AC-030", "LNL-1100-1/031", "D300-LOCK", "D300-REX"], "0300"))   # + standard devices (2026-12-13)
 check("shows the preview report", imp([PDF, "", "yes"],
-      lambda p, r, o: "Devices added: 2" in o and "Cameras added: 1" in o), True)
+      lambda p, r, o: "Devices added: 6" in o and "Cameras added: 1" in o), True)   # 2 rows + 4 standard (2026-12-13)
 check("declined -> Cancelled., project untouched", imp([PDF, "", "no"],
       lambda p, r, o: (r, "Cancelled." in o, "D300" in p.doors, len(p.cameras))), (False, True, False, 1))
 check("page range is used", imp([PDF, "3", "yes"],

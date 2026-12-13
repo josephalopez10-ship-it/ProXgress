@@ -45,6 +45,21 @@ READER LABELS (added by Claude, 2026-12-13)
     Re-importing a drawing fills in labels on readers that were imported before labels
     existed (counted in report["labels_added"]); a label that's already set is left alone.
 
+STANDARD DOOR DEVICES (added by Claude, 2026-12-13, at Joseph's request)
+    Every reader door has a door contact and a lock, and a one-reader door also has a
+    REX (request-to-exit), whether or not the schedule lists them:
+        1 card reader                               -> door contact, lock, REX
+        2 card readers, or card reader + iris       -> door contact, lock (no REX: you
+                                                       badge out instead)
+        anything else (no reader, rack reader only,  -> nothing added
+        iris reader only)
+    After the rows are imported, standard_devices_needed() says which of these each door
+    is missing; a device the schedule already has counts (e.g. "DOOR/GATE CONTACT" is
+    the door contact). The added ones get IDs from the door: "131.2-DC", "131.2-LOCK",
+    "131.2-REX". They count in devices_added, and report["standard_added"] says how many
+    there were. Every door in the project is checked, so a re-import fills in doors
+    imported before this rule existed (and puts back one that was deleted).
+
 WHAT GETS SKIPPED (and reported, never silently lost)
     - rows already in the project (duplicates): so importing the same PDF twice is safe
     - devices with no door ("N/A"): power fail, tamper switches, duress buttons...
@@ -53,6 +68,8 @@ WHAT GETS SKIPPED (and reported, never silently lost)
 
 Run the checks from the ProXgress folder:  python check_import.py
 """
+
+import re
 
 import pdfplumber
 
@@ -111,6 +128,31 @@ def parse_row(row):
                                                   #       "device_type": "CARD READER", "device_id": "017"}
 
 
+# The devices every reader door has (see STANDARD DOOR DEVICES above):
+# (ID ending, device type, a pattern that spots one the schedule already lists)
+STANDARD_DEVICES = [
+    ("DC", "DOOR CONTACT", r"CONTACT"),
+    ("LOCK", "LOCK", r"LOCK|STRIKE"),
+    ("REX", "REX", r"\bREX\b|REQUEST TO EXIT"),
+]
+
+
+def standard_devices_needed(door):
+    """The (ID ending, device type) pairs door should have but doesn't, e.g.
+    [("LOCK", "LOCK"), ("REX", "REX")] for a door with one card reader and a contact."""
+    types = [device.device_type.upper() for device in door.devices]
+    card_readers = types.count("CARD READER")
+    iris_readers = types.count("IRIS READER")
+    if card_readers == 1 and iris_readers == 0:
+        wanted = ("DC", "LOCK", "REX")
+    elif card_readers >= 2 or (card_readers >= 1 and iris_readers >= 1):
+        wanted = ("DC", "LOCK")
+    else:
+        return []
+    return [(ending, device_type) for ending, device_type, pattern in STANDARD_DEVICES
+            if ending in wanted and not any(re.search(pattern, t) for t in types)]
+
+
 def device_label(fields):
     """An ACCESS CONTROL device's label: f"{door_type}-{device_id}", e.g. "CFS31X-152".
     "" for other systems, or when the row has no door type."""
@@ -157,7 +199,8 @@ def import_rows(project, rows):
     """
     # The scoreboard: counts (numbers) and lists of what was skipped. Filled in as we go.
     report = {"doors_added": 0, "devices_added": 0, "cameras_added": 0,
-              "duplicates": [], "not_on_a_door": [], "ignored": 0, "labels_added": 0}
+              "duplicates": [], "not_on_a_door": [], "ignored": 0, "labels_added": 0,
+              "standard_added": 0}
 
     # Every ID already in the project, in a SET (a list with no repeats, and instant "in" checks).
     # Think of it as a guest list: before letting an item in, check it isn't already on the list.
@@ -209,6 +252,17 @@ def import_rows(project, rows):
         project.doors[door_number].add_device(Device(item_id, fields["device_type"], label))
         seen.add(item_id)                         # on the guest list, so a repeat gets caught
         report["devices_added"] += 1
+
+    # (2026-12-13) The door contact / lock / REX every reader door has, schedule or not.
+    for door in project.doors.values():
+        for ending, device_type in standard_devices_needed(door):
+            item_id = f"{door.item_id}-{ending}"          # e.g. "131.2-REX"
+            if item_id in seen:                           # (an ID that's somehow taken)
+                continue
+            door.add_device(Device(item_id, device_type))
+            seen.add(item_id)
+            report["devices_added"] += 1
+            report["standard_added"] += 1
     return report                                 # after ALL rows: hand back the scoreboard
 
 
@@ -305,6 +359,9 @@ def format_report(report):
     ]
     if report.get("labels_added"):                 # only when a re-import filled some in
         lines.append(f"Reader labels filled in: {report['labels_added']}")
+    if report.get("standard_added"):               # door contacts / locks / REXes (2026-12-13):
+        # not on the schedule, and already counted in "Devices added", so listed right under it
+        lines.insert(2, f"  of those, standard door contacts / locks / REXes: {report['standard_added']}")
     for entry in report["not_on_a_door"]:          # then list each skipped device by name,
         lines.append(f"  {entry}")                # indented so it sits under its heading
 
