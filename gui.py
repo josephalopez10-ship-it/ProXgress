@@ -605,7 +605,18 @@ class ProXgressApp:
         Hint: if / elif / else on index compared with self.selected.stage. For the text, you can
         set a variable (weight = ft.FontWeight.BOLD or ft.FontWeight.NORMAL) in each branch.
         """
-        pass
+        current = self.selected.stage
+
+        if index < current:
+            icon = ft.Icon(ft.Icons.CHECK_CIRCLE, color=theme.DONE)
+            weight = ft.FontWeight.NORMAL
+        elif index == current:
+            icon = ft.Icon(ft.Icons.ADJUST, color=self.stage_color(self.selected))
+            weight = ft.FontWeight.BOLD
+        else:
+            icon = ft.Icon(ft.Icons.RADIO_BUTTON_UNCHECKED, color=theme.NOT_STARTED)
+            weight = ft.FontWeight.NORMAL
+        return ft.Row([icon, ft.Text(stage, weight=weight)])
 
     def next_stage(self, e):
         """STEP 8d. The big button's handler: move the open item on one stage.
