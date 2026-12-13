@@ -236,7 +236,7 @@ GUI build steps:
   8b  Dashboard (kind_card, stage_row, stages_card) ......... done
   8c  Items page (search, filter chips, item_tile) .......... done
   8d  Detail panel (stage_step, next_stage, back_stage) ..... done
-  8e  PDF import (added_total, preview_import, apply_import)  in progress
+  8e  PDF import (added_total, preview_import, apply_import)  done
   Next: CSV export, then add/edit items in the GUI
   Also needed: phone-sized layout (the rail is always shown and the
   detail panel is a fixed 360 px beside the list; neither fits a phone)
@@ -248,7 +248,7 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-12 (after setting up step 8e):
+Status on 2026-12-12 (step 8e finished):
   check_models.py    65 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
@@ -257,9 +257,8 @@ Status on 2026-12-12 (after setting up step 8e):
   check_reports.py   46 pass
   check_loose.py     35 pass
   check_cad.py       34 pass
-  check_gui.py       62 pass, 14 fail  (no window opens; the 14 are the
-                                       step 8e checks waiting for Joseph's code)
-  Total: 408 pass, 14 fail (422 checks).
+  check_gui.py       76 pass   (no window opens)
+  Total: 422 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -278,7 +277,7 @@ Status on 2026-12-12 (after setting up step 8e):
             Moved to a Raspberry Pi 5 (aarch64, Python 3.13); new venv, all
             checks still pass there.
             Step 8e set up: PDF import in the GUI (pop-up, preview, threaded
-            read, 16 new checks).
+            read, 16 new checks). Step 8e finished: all 422 checks pass.
 
 
 -------------------------------------------------------------------------------
@@ -310,8 +309,9 @@ Drawings and job data describe client security systems.
 -------------------------------------------------------------------------------
 14. KNOWN GAPS / IDEAS
 -------------------------------------------------------------------------------
-  - Finish the GUI: PDF import (step 8e, in progress), CSV export, add/edit
-    items.
+  - Finish the GUI: CSV export, add/edit items.
+  - Try step 8e's import in the real window on the Pi (Browse uses zenity;
+    the checks use a fake page, so the window itself is untested).
   - Phone-sized GUI layout (see section 9).
   - Import should check rows and flag odd ones (see section 7).
   - Show full device/camera names from the legend sheet (optional).

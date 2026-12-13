@@ -826,8 +826,11 @@ class ProXgressApp:
             5. self.page.show_dialog(ft.SnackBar(ft.Text(f"Imported {...} items.")))
                with added_total(report) in the {...}
         """
-        pass
-
+        report = importer.import_rows(self.project, self.pending_rows)
+        self.save()
+        self.close_import(None)
+        self.show_dashboard()
+        self.page.show_dialog(ft.SnackBar(ft.Text(f"Imported {added_total(report)} items.")))
 
 def main(page):
     # Flet calls this once the window is open, handing it the page. From here on, nothing
