@@ -910,8 +910,9 @@ class ProXgressApp:
                                        on_click=self.apply_import)]
         self.import_box.title = ft.Text("Import preview")
         # The list of devices without a door can be long: this part scrolls, the note doesn't.
+        # Its height fits the lines (about 20 px each), up to 300 px; past that it scrolls.
         self.import_box.content = ft.Column(
-            [note, ft.Column(lines, spacing=2, scroll=ft.ScrollMode.AUTO, height=300)],
+            [note, ft.Column(lines, spacing=2, scroll=ft.ScrollMode.AUTO, height=min(300, 20 * len(lines)))],
             tight=True, width=480, spacing=12)
         self.import_box.actions = actions
         self.page.update()
@@ -1041,7 +1042,7 @@ class ProXgressApp:
     # ---------- Add an item (step 8g) ----------
     # Each box: (key in add_values, label). The label of "id" changes with the kind.
     ADD_BOXES = [("id", "Door number"), ("type", "Type (e.g. CARD READER, DOME)"),
-                 ("door", "On door number (blank = a loose device)"), ("location", "Location"),
+                 ("door", "Door number (blank = loose)"), ("location", "Location"),
                  ("cad_id", "CAD ID (optional)"), ("switch", "Switch"), ("mount_height", "Mounting height")]
     # Which boxes each kind shows. Device "location" is only for a LOOSE device: door_changed
     # hides it while a door number is typed (a door device's location is its door's).
@@ -1060,8 +1061,9 @@ class ProXgressApp:
         self.add_message = ft.Text(color=ft.Colors.ERROR)       # problems show here, in red
         self.page.show_dialog(ft.AlertDialog(
             title=ft.Text("Add an item"),
+            scrollable=True,       # scrolls only if it doesn't fit (a small phone screen)
             content=ft.Column([self.add_chips, *self.add_fields.values(), self.add_message],
-                              tight=True, width=420, spacing=12, scroll=ft.ScrollMode.AUTO),
+                              tight=True, width=420, spacing=12),
             actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()),
                      ft.FilledButton("Add", icon=ft.Icons.ADD, on_click=self.save_new_item)],
         ))
@@ -1214,8 +1216,9 @@ class ProXgressApp:
         self.edit_message = ft.Text(color=ft.Colors.ERROR)
         self.page.show_dialog(ft.AlertDialog(
             title=ft.Text(f"Edit {kind.lower()} {item.name}"),
+            scrollable=True,       # scrolls only if it doesn't fit (a small phone screen)
             content=ft.Column([*self.edit_fields.values(), *notes, self.edit_message],
-                              tight=True, width=420, spacing=12, scroll=ft.ScrollMode.AUTO),
+                              tight=True, width=420, spacing=12),
             actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()),
                      ft.FilledButton("Save", icon=ft.Icons.SAVE, on_click=self.save_edit)],
         ))

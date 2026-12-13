@@ -279,8 +279,13 @@ GUI build steps:
           beside the list: neither fits a phone. Navigation that adapts to
           the screen width, the panel full-width on a phone, big touch
           targets (see "Who uses it and where" above)
-  Along the way: run python gui.py on the Pi to try 8e-8h in a real window
-  (so far they've only run against the checks' fake page).
+  Real-window test (2026-12-12, on the Pi): a driver script opened the real
+  window on a made-up project and ran every feature (import, export, add,
+  edit, delete, jump to stage + Undo, delete project, dark mode), with
+  screenshots. No errors. Not covered: real mouse clicks and the Browse
+  file chooser. It found the Add/Edit/Import pop-ups were far too tall
+  (fixed by Claude: no scrolling Column inside them; scrollable=True on the
+  pop-up instead, so they still scroll on a small screen).
   Then the GUI does everything the terminal app does. NOT part of
   "finished": the web version, import row checking, bulk stage updates,
   and the two model fixes in section 14.
@@ -380,9 +385,11 @@ Drawings and job data describe client security systems.
     the item in memory and is saved with the next change. Fix: rename
     first, as gui.py's edit_item_in_project does.
   - Moving a device to a different door (GUI and terminal).
-  - Try steps 8e-8i (import, export, add, edit, delete) in the real window on the
-    Pi (Browse uses zenity; the checks use a fake page, so the window
-    itself is untested).
+  - Small display tidy-ups seen in the real window (Joseph's code):
+    an item with no location shows "Door ·" with a dangling dot (item_tile,
+    8c; imported doors never have a location), and a loose device's panel
+    shows an empty "Door:" line (Device.details in models.py).
+  - Still untried: the Browse button's file chooser (zenity) with a mouse.
   - Import should check rows and flag odd ones (see section 7).
   - Show full device/camera names from the legend sheet (optional).
   - Local web version for phone use on site; online version later.
