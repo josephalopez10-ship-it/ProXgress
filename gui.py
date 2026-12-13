@@ -1249,9 +1249,18 @@ class ProXgressApp:
             4. self.show_detail()       (the panel shows the new ID, location...)
             5. self.refresh_items()     (so does the row in the list; it calls page.update())
         """
-        pass
+        try:
+            self.edit_item_in_project(self.selected, self.edit_values())
+        except ValueError as err:
+            self.edit_message.value = str(err)
+            self.page.update()
+            return
+        self.save()
+        self.page.pop_dialog()
+        self.show_detail()
+        self.refresh_items()
 
-
+        
 def main(page):
     # Flet calls this once the window is open, handing it the page. From here on, nothing
     # runs until something on screen fires a handler.

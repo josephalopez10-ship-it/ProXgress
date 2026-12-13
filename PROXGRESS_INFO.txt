@@ -262,10 +262,10 @@ GUI build steps:
   8e  PDF import (added_total, preview_import, apply_import)  done
   8f  CSV export (export_file_name, save_export) ............. done
   8g  Add an item (add_item_to_project, save_new_item) ........ done
-  8h  Edit an item (edit_item_in_project, save_edit) .......... in progress
+  8h  Edit an item (edit_item_in_project, save_edit) .......... done
 
   Plan to finish the GUI (agreed 2026-12-12):
-  8i  Delete and set stage ...................................... planned
+  8i  Delete and set stage ...................................... next
         - delete an item (from the detail panel) and delete a project
           (from the Projects page), each with an "are you sure?" like
           Export's Replace button
@@ -289,7 +289,7 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-12 (after setting up step 8h):
+Status on 2026-12-12 (step 8h finished):
   check_models.py    65 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
@@ -298,9 +298,8 @@ Status on 2026-12-12 (after setting up step 8h):
   check_reports.py   46 pass
   check_loose.py     35 pass
   check_cad.py       34 pass
-  check_gui.py       107 pass, 13 fail  (no window opens; the 13 are the
-                                        step 8h checks waiting for Joseph's code)
-  Total: 453 pass, 13 fail (466 checks).
+  check_gui.py       120 pass  (no window opens)
+  Total: 466 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -328,6 +327,7 @@ Status on 2026-12-12 (after setting up step 8h):
             Step 8g finished: all 451 checks pass.
             Step 8h set up: edit an item from the detail panel (rename
             first so a refused edit changes nothing, 15 new checks).
+            Step 8h finished: all 466 checks pass.
 
 
 -------------------------------------------------------------------------------
@@ -359,9 +359,8 @@ Drawings and job data describe client security systems.
 -------------------------------------------------------------------------------
 14. KNOWN GAPS / IDEAS
 -------------------------------------------------------------------------------
-  - Finish the GUI: edit items (8h, in progress), then delete item /
-    delete project / set stage (8i), then the phone layout (8j). See the
-    plan in section 9.
+  - Finish the GUI: delete item / delete project / set stage (8i), then
+    the phone layout (8j). See the plan in section 9.
   - Device IDs can repeat in the terminal app: Project.add_device only
     checks LOOSE devices and Door.add_device checks nothing, so main.py's
     Add device (and Edit item renames) can make two devices with one ID on
@@ -372,7 +371,7 @@ Drawings and job data describe client security systems.
     the item in memory and is saved with the next change. Fix: rename
     first, as gui.py's edit_item_in_project does.
   - Moving a device to a different door (GUI and terminal).
-  - Try steps 8e-8g (import, export, add item) in the real window on the
+  - Try steps 8e-8h (import, export, add, edit) in the real window on the
     Pi (Browse uses zenity; the checks use a fake page, so the window
     itself is untested).
   - Import should check rows and flag odd ones (see section 7).
