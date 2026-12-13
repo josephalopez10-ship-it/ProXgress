@@ -35,8 +35,9 @@ STEP 8a (done): toggle_theme, project_tile and open_project.
 STEP 8b (done): the dashboard: kind_card, stage_row and the cards line in show_dashboard.
 STEP 8c (done): the Items page: matching_items, item_tile and on_search.
 STEP 8d (done): the detail panel: on_click in item_tile, stage_step, next_stage, back_stage.
-STEP 8e: import from a drawing PDF. You write added_total, preview_import and apply_import
-    (see IMPORTING A PDF below, and the "Import from a PDF" section near the end).
+STEP 8e (done): import from a drawing PDF: added_total, preview_import, apply_import.
+STEP 8f: export to a CSV file. You write export_file_name and save_export
+    (see EXPORTING A CSV below, and the "Export to CSV" section at the end).
     Checks: python check_gui.py    (no window opens; it uses a fake page)
     Run the real app: python gui.py
 
@@ -118,6 +119,27 @@ IMPORTING A PDF (step 8e)
     "await" means: pause this handler until the thread finishes, and keep the window
     working meanwhile (the spinner keeps spinning). Your preview_import is an ordinary
     function: it doesn't need to know it runs in a thread.
+
+EXPORTING A CSV (step 8f)
+    The same job as the terminal's "14 Export CSV" (main.py's export_report), in a pop-up:
+
+        Dashboard: [Export CSV]   (greyed out while the project has no items)
+            -> pop-up: file name (the project's name to start with) + [Export]
+            -> save_export writes every item to data/exports/<name>.csv with
+               reports.export_csv, closes the pop-up and says where the file went
+
+    NEW IDEA: asking "are you sure?" with the SAME button. The terminal asked a second
+    question ("Type yes to replace it"). A pop-up can't wait for an answer like input()
+    does: a handler runs and finishes. So when the file already exists, save_export
+    doesn't write anything; it calls ask_replace (written for you), which shows a warning,
+    turns the button into "Replace" and sets self.replace_ok = True. The NEXT click runs
+    save_export again, and this time self.replace_ok says "the user has seen the warning".
+
+        click 1:  file exists, replace_ok False  ->  ask_replace(), stop
+        click 2:  file exists, replace_ok True   ->  write it
+
+    Typing a different name puts everything back (export_name_changed): the warning was
+    about the OLD name.
 """
 
 import asyncio
@@ -146,6 +168,20 @@ def added_total(report):
     return sum([report["doors_added"], report["devices_added"], report["cameras_added"]])
 
 
+def export_file_name(text, project_name):
+    """STEP 8f. Turn what's typed in the File name box into the name of the CSV file:
+
+        export_file_name("", "ALPHA")            -> "ALPHA.csv"     (blank: the project's name)
+        export_file_name("   ", "ALPHA")         -> "ALPHA.csv"     (only spaces counts as blank)
+        export_file_name(" week1 ", "ALPHA")     -> "week1.csv"     (spaces trimmed, .csv added)
+        export_file_name("week2.csv", "ALPHA")   -> "week2.csv"     (not .csv.csv)
+
+    This is step 2 of main.py's export_report, without the input(): the text comes in as
+    a parameter instead, and the name goes back with return instead of into a variable.
+    """
+    pass
+
+
 class ProXgressApp:
     def __init__(self, page, folder=storage.DATA_DIR):
         # Runs ONCE when the app starts: set up the window, build the parts that never go away
@@ -158,6 +194,7 @@ class ProXgressApp:
         self.filter = "All"         # step 8c: which filter chip is selected
         self.selected = None        # step 8d: the item whose detail panel is open, or None
         self.pending_rows = None    # step 8e: rows read by the import preview, waiting for "Import"
+        self.replace_ok = False     # step 8f: True once the "already exists" warning has been shown
 
         # Window settings. The two themes are colour sets from theme.py; theme_mode picks one.
         page.title = "ProXgress"
@@ -333,10 +370,15 @@ class ProXgressApp:
         # The parts every dashboard has: name, summary line, overall bar. Kept in a list so
         # both set_content calls below can use them (*top unpacks it).
         top = [
-            # The name on the left, the Import PDF button (step 8e) on the right. wrap=True:
-            # on a narrow (phone) screen the button drops onto its own line instead of squashing.
+            # The name on the left, the Import (8e) and Export (8f) buttons on the right.
+            # wrap=True: on a narrow (phone) screen the buttons drop onto their own line
+            # instead of squashing. Export is greyed out while there's nothing to export.
             ft.Row([ft.Text(self.project.name, size=28, weight=ft.FontWeight.BOLD),
-                    ft.OutlinedButton("Import PDF", icon=ft.Icons.UPLOAD_FILE, on_click=self.import_dialog)],
+                    ft.Row([ft.OutlinedButton("Import PDF", icon=ft.Icons.UPLOAD_FILE,
+                                              on_click=self.import_dialog),
+                            ft.OutlinedButton("Export CSV", icon=ft.Icons.SAVE_ALT,
+                                              on_click=self.export_dialog, disabled=not items)],
+                           wrap=True)],
                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True),
             ft.Text(ui.project_summary(self.project)),
             ft.ProgressBar(value=percent / 100, color=theme.status_color(percent), bar_height=12,
@@ -831,6 +873,66 @@ class ProXgressApp:
         self.close_import(None)
         self.show_dashboard()
         self.page.show_dialog(ft.SnackBar(ft.Text(f"Imported {added_total(report)} items.")))
+
+    # ---------- Export to CSV (step 8f) ----------
+    def export_dialog(self, e):
+        """The Export CSV button's handler: open the pop-up that asks for a file name."""
+        self.replace_ok = False
+        self.export_field = ft.TextField(label="File name", value=self.project.name, suffix=".csv",
+                                         autofocus=True, on_change=self.export_name_changed,
+                                         on_submit=self.save_export)   # Enter = click Export
+        self.export_message = ft.Text()        # the "already exists" warning goes here
+        self.export_button = ft.FilledButton("Export", icon=ft.Icons.SAVE_ALT, on_click=self.save_export)
+        count = len(self.project.all_items())
+        self.page.show_dialog(ft.AlertDialog(
+            title=ft.Text("Export to CSV"),
+            content=ft.Column([
+                ft.Text(f"All {count} items go into a spreadsheet file (CSV) in {reports.EXPORT_DIR}."),
+                ft.Text("It's client data: keep it to the job, like the drawings.", size=12, italic=True),
+                self.export_field,
+                self.export_message,
+            ], tight=True, width=480, spacing=12),
+            actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()), self.export_button],
+        ))
+
+    def ask_replace(self, path):
+        """The first click on a name that's taken: warn, and turn Export into Replace.
+        (See EXPORTING A CSV at the top of the file.)"""
+        self.replace_ok = True                 # the next click means "yes, replace it"
+        self.export_message.value = f"{path.name} already exists. Click Replace to write over it."
+        self.export_message.color = ft.Colors.ERROR
+        self.export_button.content = "Replace"
+        self.page.update()
+
+    def export_name_changed(self, e):
+        """Typing in the name box: any "already exists" warning was about the old name, so undo it."""
+        if self.replace_ok:
+            self.replace_ok = False
+            self.export_message.value = ""
+            self.export_button.content = "Export"
+            self.page.update()
+
+    def save_export(self, e):
+        """STEP 8f. The Export (or Replace) button's handler: write the CSV file.
+        The second half of main.py's export_report, as a handler:
+
+            1. name = export_file_name(<what's in the box>, self.project.name)
+                  what's in the box: self.export_field.value
+            2. Make the folder and the path, exactly as in export_report:
+                  reports.EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+                  path = reports.EXPORT_DIR / name
+            3. The "are you sure?" (see EXPORTING A CSV at the top of the file):
+                  if the path exists AND self.replace_ok is False:
+                      self.ask_replace(path), then return (don't write anything yet)
+            4. count = reports.export_csv(self.project.all_items(), path)
+            5. self.page.pop_dialog()            (close the pop-up)
+            6. self.page.show_dialog(ft.SnackBar(ft.Text(f"Exported {count} items to {path}")))
+
+        No self.save() this time: exporting reads the project, it doesn't change it.
+        Hint for step 3: path.exists() is True or False, and "not" flips True/False.
+        """
+        pass
+
 
 def main(page):
     # Flet calls this once the window is open, handing it the page. From here on, nothing

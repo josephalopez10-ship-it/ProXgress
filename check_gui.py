@@ -501,6 +501,102 @@ try:
     check("the same PDF again -> Nothing new to import, just a Close button", twice,
           ("Nothing new to import.", ["Close"]))
 
+    print("\n--- 8f: export_file_name ---")
+    check("blank -> the project's name", lambda: gui.export_file_name("", "ALPHA"), "ALPHA.csv")
+    check("only spaces counts as blank", lambda: gui.export_file_name("   ", "ALPHA"), "ALPHA.csv")
+    check("trims spaces, adds .csv", lambda: gui.export_file_name(" week1 ", "ALPHA"), "week1.csv")
+    check("doesn't double .csv", lambda: gui.export_file_name("week2.csv", "ALPHA"), "week2.csv")
+
+    print("\n--- 8f: save_export ---")
+    import csv
+    from proxgress import reports
+    reports.EXPORT_DIR = TEMP / "exports"      # never the real data/exports
+
+    def csv_rows(path):
+        with open(path, newline="") as f:
+            return list(csv.reader(f))
+
+    def export_buttons(app):
+        """The dashboard's Import PDF and Export CSV buttons."""
+        return shown(app)[0].controls[1].controls
+
+    check("dashboard: Import PDF and Export CSV buttons",
+          lambda: [b.content for b in export_buttons(alpha_app()[0])], ["Import PDF", "Export CSV"])
+
+    def empty_project_export():
+        app, page = make_app()
+        app.open_project("BETA")               # BETA has no items
+        return export_buttons(app)[1].disabled
+    check("Export CSV is greyed out when there's nothing to export", empty_project_export, True)
+
+    def exported(name):
+        """Open the Export pop-up on ALPHA, type name, click Export."""
+        app, page = alpha_app()
+        export_buttons(app)[1].on_click(None)
+        app.export_field.value = name
+        app.export_button.on_click(None)
+        return app, page
+
+    def first_export():
+        shutil.rmtree(reports.EXPORT_DIR, ignore_errors=True)    # the folder doesn't exist yet
+        app, page = exported("week1")
+        path = reports.EXPORT_DIR / "week1.csv"
+        return (path.exists(), [row[0] for row in csv_rows(path)],
+                [type(d).__name__ for d in page.dialogs], page.dialogs[-1].content.value)
+    check("Export: makes the folder, writes the file, closes the pop-up, says where", first_export,
+          (True, ["ID", "1", "2"], ["SnackBar"],
+           f"Exported 2 items to {reports.EXPORT_DIR / 'week1.csv'}"))
+
+    def blank_name():
+        exported("  ")
+        return (reports.EXPORT_DIR / "ALPHA.csv").exists()
+    check("a blank name uses the project's name", blank_name, True)
+
+    def taken(*names):
+        """Put files with these names in the exports folder already, as if exported before."""
+        reports.EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            (reports.EXPORT_DIR / name).write_text("keep me\n")
+
+    def first_click_on_taken():
+        taken("old.csv")
+        app, page = exported("old")
+        return ((reports.EXPORT_DIR / "old.csv").read_text(), len(page.dialogs),
+                app.export_button.content, app.export_message.value)
+    check("name taken, 1st click: nothing written, pop-up stays, button says Replace",
+          first_click_on_taken, ("keep me\n", 1, "Replace", "old.csv already exists. Click Replace to write over it."))
+
+    def second_click_on_taken():
+        taken("old.csv")
+        app, page = exported("old")
+        app.export_button.on_click(None)       # click Replace
+        return len(csv_rows(reports.EXPORT_DIR / "old.csv")), [type(d).__name__ for d in page.dialogs]
+    check("name taken, 2nd click (Replace): written over, pop-up closed", second_click_on_taken,
+          (3, ["SnackBar"]))
+
+    def changed_mind():
+        taken("old.csv")
+        app, page = exported("old")
+        app.export_field.value = "new"
+        app.export_name_changed(None)          # what typing in the box does
+        return app.replace_ok, app.export_button.content, app.export_message.value
+    check("typing a new name after the warning puts Export back", changed_mind, (False, "Export", ""))
+
+    def replace_then_other_taken():
+        taken("old.csv", "other.csv")
+        app, page = exported("old")
+        app.export_field.value = "other"
+        app.export_name_changed(None)
+        app.export_button.on_click(None)       # a different taken name: must warn again
+        return (reports.EXPORT_DIR / "other.csv").read_text(), app.export_button.content
+    check("a different taken name warns again (no replace without a warning)", replace_then_other_taken,
+          ("keep me\n", "Replace"))
+
+    def nothing_changed():
+        app, page = exported("week3")
+        return storage.load_project("ALPHA", TEMP).to_dict() == app.project.to_dict()
+    check("exporting doesn't change the project", nothing_changed, True)
+
     print("\n--- finished parts (new project, navigation) ---")
 
     def created():
