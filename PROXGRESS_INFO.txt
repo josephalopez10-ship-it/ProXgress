@@ -1,0 +1,303 @@
+===============================================================================
+                                  ProXgress
+        Installation progress tracker for access control and CCTV jobs
+===============================================================================
+Last updated: 2026-12-12
+Branch at time of writing: GUI_ProXgress
+
+
+-------------------------------------------------------------------------------
+1. WHAT IT IS
+-------------------------------------------------------------------------------
+ProXgress tracks the installation progress of security systems project by
+project:
+
+  - access control DOORS
+  - the DEVICES on them (readers, locks, door contacts, REX, etc.), plus
+    "loose" devices that are not on a door (duress buttons, sounders, ...)
+  - CCTV CAMERAS
+
+For every item you can move it through install stages, add notes, search,
+see progress reports, export to CSV, and import items straight from the riser
+schedule sheets of a drawing-set PDF instead of typing them by hand.
+
+It started as the capstone project (Lesson 6) of learning Python. It is a
+single-user app. There are two front ends that share the same code:
+
+  - main.py  a terminal app (menus, coloured tables with "rich")
+  - gui.py   a desktop app built with Flet (work in progress)
+
+
+-------------------------------------------------------------------------------
+2. FOLDER LAYOUT
+-------------------------------------------------------------------------------
+ProXgress/
+  proxgress/            the app's code (a Python package)
+    models.py           Door, Device, Camera, Project classes + install stages
+    storage.py          save / load / list / delete projects (JSON in data/)
+    ui.py               terminal helpers: menu parsing, tables, progress bars
+    importer.py         reads riser schedules from a drawing PDF (pdfplumber)
+    reports.py          progress reports and CSV export
+    theme.py            GUI colours, light and dark themes, logo
+  main.py               terminal app:  python main.py
+  gui.py                desktop app:   python gui.py
+  check_*.py            self-check scripts, one per part of the app
+  fake_pdf.py           builds made-up test PDFs for the import checks
+  requirements.txt      packages needed
+  README.md             setup instructions
+  data/                 job data (NOT in git; see Confidentiality)
+    exports/            CSV exports land here
+
+
+-------------------------------------------------------------------------------
+3. SETUP (any laptop)
+-------------------------------------------------------------------------------
+  1. Copy the ProXgress folder, or clone the private repo:
+       https://github.com/josephalopez10-ship-it/ProXgress
+  2. In a terminal inside the folder:
+       python3 -m venv .venv
+       source .venv/bin/activate        (Windows: .venv\Scripts\activate)
+       python -m pip install -r requirements.txt
+  3. Copy your data/ folder across separately if you want existing jobs.
+  4. Run:  python gui.py   (desktop)   or   python main.py   (terminal)
+     The first GUI launch downloads Flet's desktop viewer (~100 MB, once).
+
+Packages (requirements.txt):
+  rich>=13            coloured terminal output and tables
+  pdfplumber>=0.11    reading tables out of PDFs
+  flet[all]==1.1.4    the GUI (pinned: the code uses the Flet 1.x API)
+
+
+-------------------------------------------------------------------------------
+4. DATA MODEL (proxgress/models.py)
+-------------------------------------------------------------------------------
+InstallItem (base class)
+  item_id, stage (a number, 0 = first stage), notes
+  stage_name, advance(), set_stage(name), is_complete(), add_note(text),
+  matches(text) for search, name (for display), to_dict / restore_progress,
+  details()
+
+Door(InstallItem)
+  door_number (the key), location, cad_id, devices
+  Displayed as "<door number> - <CAD ID>" when a CAD ID is set.
+  add_device(device) links the device to the door.
+
+Device(InstallItem)
+  device_id, device_type, door (link to its Door, or none)
+  location and door_number are @property values:
+    "A door device's location is its door; a loose device has its own."
+  Setting location on a door device raises ValueError.
+  Search also matches the device type (e.g. "car" finds CARD READER).
+
+Camera(InstallItem)
+  camera_id, camera_type, location, switch, mount_height
+
+Project
+  name, doors {}, devices {} (loose devices), cameras {}
+  add/delete/rename for doors, devices and cameras, all_items(), search(text),
+  progress(), to_dict / from_dict
+  all_items() order: each door then its devices, then loose devices, then
+  cameras.
+
+Install stages (editable lists at the top of models.py; everything else works
+from these lists):
+
+  DOOR:    Not started > Rough-in > Cable pulled > Devices mounted >
+           Terminated > Programmed > Tested > Complete
+  DEVICE:  Not started > Cable pulled > Mounted > Terminated > Programmed >
+           Tested > Complete
+  CAMERA:  Not started > Cable pulled > Mounted > Terminated > Online >
+           Configured > Aimed & focused > Tested > Complete
+
+
+-------------------------------------------------------------------------------
+5. STORAGE (proxgress/storage.py)
+-------------------------------------------------------------------------------
+  - One JSON file per project in data/  (data/<project name>.json)
+  - Every save first copies the old file to <name>.json.bak
+  - Functions: project_path, save_project, load_project, list_projects,
+    delete_project
+  - Older files still load after model changes (e.g. devices no longer save
+    their own location/door number; it is worked out from the door).
+
+
+-------------------------------------------------------------------------------
+6. TERMINAL APP (main.py)
+-------------------------------------------------------------------------------
+Main menu:  1) Open project  2) New project  3) Delete project  q) Quit
+
+Project menu (autosaves after any change):
+   1 Show items        6 Set stage        11 Edit item
+   2 Add door          7 Add note         12 Import PDF
+   3 Add device        8 Search           13 Report
+   4 Add camera        9 Delete item      14 Export CSV
+   5 Advance stage    10 View item         b Back
+
+  - Add device: press Enter for "no door" and it asks for a location instead
+    (a loose device).
+  - Edit item: change location, IDs (renames), and a door's CAD ID.
+  - Ctrl+C / Ctrl+D quits cleanly.
+  - Rule: ui.py and reports.py return PLAIN text; main.py adds the colours.
+
+
+-------------------------------------------------------------------------------
+7. PDF IMPORT (proxgress/importer.py)
+-------------------------------------------------------------------------------
+Source: the RISER SCHEDULE sheets of a text-based (not scanned) drawing PDF.
+pdfplumber's extract_tables gives clean rows; plain text extraction merges
+side-by-side tables, so tables are used.
+
+  - You type a page range (e.g. 73-90). Scanning a whole large set takes many
+    minutes, so only read the schedule pages.
+  - The import is previewed on a COPY of the project first, then you type
+    "yes" to apply it.
+  - Three systems are read:
+      ACCESS CONTROL  door, device type, device ID
+      ALARM           board, door, device type, device ID
+      VIDEO           switch, camera type, camera ID, mounting height
+  - IDs collide across systems, so items are keyed as:
+      AC-<id> for access control devices, <board>/<id> for alarm devices,
+      the raw camera ID for cameras.
+  - Alarm rows with no door (N/A) import as loose devices with a blank
+    location (the schedule's location columns are only the panel room).
+  - Duplicates are skipped; re-importing the same pages adds nothing.
+  - A report prints at the end: doors / devices / cameras added, added without
+    a door, duplicates, skipped rows.
+  - Door CAD IDs only appear as tags on the floor plans (no table links them
+    to door numbers), so they are entered by hand with Edit item.
+  - Device and camera type codes (e.g. KBO, KBW for cameras) are explained
+    on the drawing set's LEGEND sheet. The app stores the codes as they
+    appear; showing full names from the legend could come later.
+
+  PLANNED, NOT BUILT YET - checking imported rows:
+    Drawing sets have data oddities, e.g. a row with a different building
+    code from the rest. The plan is for the import to check rows and FLAG
+    odd ones in the report rather than import them silently. Today the
+    importer only skips duplicates; it does not check building codes or
+    other fields.
+
+Functions: clean, parse_row, device_item_id, import_rows, read_pdf_rows,
+parse_page_range, format_report.
+
+Reference run on a real drawing set (18 schedule pages): ~2,290 rows read in
+about 80 seconds -> ~250 doors, ~450 devices, ~1,750 cameras, 80 loose
+devices, 2 duplicates.
+
+
+-------------------------------------------------------------------------------
+8. REPORTS AND EXPORT (proxgress/reports.py)
+-------------------------------------------------------------------------------
+  - Progress per kind (doors / devices / cameras): done, total, percent
+  - Stage counts: how many items sit at each stage
+  - CSV export of items to data/exports/ (asks before overwriting)
+Functions: items_of_kind, stage_counts, kind_progress, item_row, export_csv,
+progress_table, stages_table.
+
+
+-------------------------------------------------------------------------------
+9. DESKTOP GUI (gui.py, Flet 1.1.4)
+-------------------------------------------------------------------------------
+Why Flet: one Python codebase for desktop now, a local web app (phone on site)
+next, and an online version later (that will need login/HTTPS; check the
+client contract first).
+
+Look: colours from the ProXecurity Solutions logo
+  crimson ~#C8202F, charcoal ~#4B4F54, near-black #121315, white
+  Light and dark mode (moon/sun toggle). UX modelled on field apps like
+  Fieldwire and Procore: dashboard, search with filter chips, a big
+  "Next stage" button, responsive navigation.
+
+Who uses it and where: mostly on a LAPTOP and a PHONE on site, so every
+screen has to work on a small phone screen as well as a laptop (big touch
+targets, navigation that adapts to the screen width).
+
+Design preview: a mock-up of the planned GUI (Projects, Dashboard, Items,
+dark mode, phone layout; made-up data) was approved here:
+  https://claude.ai/artifact/GoBNnSpjEQimrAzZsNRf6P
+
+Structure: a ProXgressApp class with a NavigationRail:
+  Projects   project cards; click to open; "new project" dialog
+  Dashboard  a progress card per kind + stage breakdown bars
+  Items      search box, filter chips (all/doors/devices/cameras),
+             list capped at 200 rows, click a row to open the detail panel
+  Detail     item info, stage list, Next stage / Back one stage, notes;
+             saves after every change
+
+GUI build steps:
+  8a  Projects page, theme toggle, open project ............ done
+  8b  Dashboard (kind_card, stage_row, stages_card) ......... done
+  8c  Items page (search, filter chips, item_tile) .......... done
+  8d  Detail panel (stage_step, next_stage, back_stage) ..... IN PROGRESS
+      Still to write: stage_step, next_stage, back_stage
+  Next: add/edit items, PDF import and CSV export in the GUI
+
+
+-------------------------------------------------------------------------------
+10. CHECKS (self-tests)
+-------------------------------------------------------------------------------
+Each part has a check script. Run with the venv's python, e.g.
+  .venv/bin/python check_models.py
+
+Status on 2026-12-12:
+  check_models.py    65 pass
+  check_storage.py   23 pass
+  check_ui.py        29 pass
+  check_menu.py      61 pass
+  check_import.py    53 pass   (uses a made-up PDF, never real drawings)
+  check_reports.py   46 pass
+  check_loose.py     35 pass
+  check_cad.py       34 pass
+  check_gui.py       50 pass, 10 fail  (the 10 are the unfinished step 8d
+                                         methods; no window opens)
+  Total: 396 pass, 10 to go.
+
+
+-------------------------------------------------------------------------------
+11. PROJECT HISTORY
+-------------------------------------------------------------------------------
+2026-12-07  Idea chosen; named ProXgress; terminal first, GUI later
+2026-12-08  Step 1 models, Step 2 JSON storage, Step 3a/3b terminal menu
+2026-12-09  Step 3c view/edit items, Step 3d devices linked to doors,
+            Step 4a-4b PDF importer
+2026-12-10  Step 4c import menu with page range + preview, colours,
+            Step 5 reports/CSV, Step 6 loose devices, Step 7 door CAD IDs,
+            Step 8a Flet installed; moved to ~/Desktop/ProXgress
+2026-12-11  Step 8a-8c GUI: projects, dashboard, items list; 8d started
+
+
+-------------------------------------------------------------------------------
+12. HOW WE BUILD IT
+-------------------------------------------------------------------------------
+ProXgress is also how Joseph is learning Python, so each step follows the
+same pattern:
+  1. Claude sets up the step: function stubs with docstrings that explain
+     the new idea, hints, and a check script with a reference answer.
+  2. Joseph writes the functions; hints come before answers.
+  3. Claude writes worked examples and the harder glue code (e.g. the menu
+     loops, the detail panel plumbing), and says which parts are whose.
+  4. The step is done when every check passes with Joseph's own code.
+  5. Tests never touch the real data/ folder: they use temp folders, copies
+     and made-up PDFs.
+
+
+-------------------------------------------------------------------------------
+13. CONFIDENTIALITY
+-------------------------------------------------------------------------------
+Drawings and job data describe client security systems.
+  - data/ and *.pdf are in .gitignore: never commit, upload or publish them.
+  - Don't use online PDF converters or share drawings with outside services.
+  - Tests use made-up data only (fake_pdf.py).
+  - Keep this file free of client names and real device lists if it is ever
+    committed.
+
+
+-------------------------------------------------------------------------------
+14. KNOWN GAPS / IDEAS
+-------------------------------------------------------------------------------
+  - Finish the GUI: detail panel (8d), then add/edit, import, export.
+  - Import should check rows and flag odd ones (see section 7).
+  - Show full device/camera names from the legend sheet (optional).
+  - Local web version for phone use on site; online version later.
+  - Bulk stage updates (many items at once).
+  - CAD IDs are typed by hand (no CSV of door-number to CAD-ID yet).
+===============================================================================
