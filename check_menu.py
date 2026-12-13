@@ -17,7 +17,7 @@ from proxgress.models import Camera, Device, Door, Project
 
 
 def make_project():
-    """A small made-up project: D101 (complete, with CR-101 and DC-101), D102 (Rough-in), CAM-01."""
+    """A small made-up project: D101 (complete, with CR-101 and DC-101), D102 (In progress), CAM-01."""
     project = Project("PHX-TEST")
     door1 = Door("D101", "Main Lobby")
     door1.add_device(Device("CR-101", "Card reader"))
@@ -106,10 +106,10 @@ check("empty device ID -> False", scenario(main.add_device, ["D102", "", ""],
 
 print("\n--- advance_item ---")
 check("advances one stage", scenario(main.advance_item, ["D102"],
-      lambda p, r, o: (r, p.doors["D102"].stage_name())), (True, "Cable pulled"))
-check("prints the new stage", scenario(main.advance_item, ["D102"], lambda p, r, o: "Cable pulled" in o), True)
+      lambda p, r, o: (r, p.doors["D102"].stage_name())), (True, "Complete"))   # In progress -> Complete
+check("prints the new stage", scenario(main.advance_item, ["D102"], lambda p, r, o: "D102 -> Complete" in o), True)
 check("ID ignores case", scenario(main.advance_item, ["d102"],
-      lambda p, r, o: p.doors["D102"].stage_name()), "Cable pulled")
+      lambda p, r, o: p.doors["D102"].stage_name()), "Complete")
 check("already complete -> message, False", scenario(main.advance_item, ["D101"],
       lambda p, r, o: (r, "D101 is already complete" in o)), (False, True))
 check("unknown ID -> message, False", scenario(main.advance_item, ["X9"],
@@ -131,10 +131,10 @@ check("no matches -> says so", scenario(main.search_items, ["zzz"], lambda p, r,
 check("returns False", scenario(main.search_items, ["lobby"], lambda p, r, o: r), False)
 
 print("\n--- set_item_stage ---")
-check("sets the chosen stage", scenario(main.set_item_stage, ["DC-101", "5"],
-      lambda p, r, o: (r, p.doors["D101"].devices[1].stage_name())), (True, "Programmed"))
-check("shows a numbered list", scenario(main.set_item_stage, ["DC-101", "5"],
-      lambda p, r, o: "1) Not started" in o and "3) Mounted" in o), True)
+check("sets the chosen stage", scenario(main.set_item_stage, ["DC-101", "3"],
+      lambda p, r, o: (r, p.doors["D101"].devices[1].stage_name())), (True, "Constrained"))
+check("shows a numbered list", scenario(main.set_item_stage, ["DC-101", "3"],
+      lambda p, r, o: "1) Not started" in o and "3) Constrained" in o), True)
 check("not a number -> False, no crash", scenario(main.set_item_stage, ["DC-101", "abc"],
       lambda p, r, o: (r, p.doors["D101"].devices[1].stage_name())), (False, "Not started"))
 check("0 -> False", scenario(main.set_item_stage, ["DC-101", "0"], lambda p, r, o: r), False)

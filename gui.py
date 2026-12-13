@@ -227,7 +227,7 @@ from proxgress import importer, reports, storage, theme, ui
 from proxgress.models import Camera, Device, Door, Project
 
 FILTERS = {"All": "All", "Door": "Doors", "Device": "Loose devices", "Camera": "Cameras",
-           "Not complete": "Not complete"}         # filter key -> the chip's label
+           "Not complete": "Not complete", "Constrained": "Constrained"}   # filter key -> the chip's label
 KIND_ICONS = {"Door": ft.Icons.DOOR_FRONT_DOOR, "Device": ft.Icons.SENSORS, "Camera": ft.Icons.VIDEOCAM}
 SHOW_LIMIT = 200    # the most rows the Items page draws at once (a big job has thousands)
 
@@ -538,13 +538,8 @@ class ProXgressApp:
         counts = reports.stage_counts(reports.items_of_kind(self.project.all_items(), kind), stages)
         most = max(counts.values())            # the biggest stage: its bar is drawn full
         rows = []
-        for index, stage in enumerate(stages): # first stage grey, last green, the rest amber
-            if index == 0:
-                color = theme.NOT_STARTED
-            elif index == len(stages) - 1:
-                color = theme.DONE
-            else:
-                color = theme.IN_PROGRESS
+        for stage in stages:                   # each stage in its own colour (theme.STAGE_COLORS)
+            color = theme.STAGE_COLORS.get(stage, theme.IN_PROGRESS)
             rows.append(self.stage_row(stage, counts[stage], most, color))
         title = ft.Text(f"{kind}s by stage", size=16, weight=ft.FontWeight.BOLD)
         return ft.Card(content=ft.Container(padding=20, content=ft.Column([title, *rows], spacing=8)))
@@ -611,12 +606,8 @@ class ProXgressApp:
         self.page.update()                     # send the new rows and count to the screen
 
     def stage_color(self, item):
-        """Green when complete, grey when not started, amber in between (like the dashboard)."""
-        if item.is_complete():
-            return theme.DONE
-        if item.stage == 0:
-            return theme.NOT_STARTED
-        return theme.IN_PROGRESS
+        """The stage's colour: grey, amber, purple (Constrained) or green (like the dashboard)."""
+        return theme.STAGE_COLORS.get(item.stage_name(), theme.IN_PROGRESS)
 
     def matching_items(self):
         """STEP 8c. Return a list of the project's items that pass BOTH the filter and the search,
@@ -641,6 +632,10 @@ class ProXgressApp:
             if self.filter in ("Door", "Device", "Camera") and self.filter != ui.item_kind(item):
                 continue
             if self.filter == "Not complete" and item.is_complete():
+                continue
+            # (2026-12-13) Constrained: the item, or for a door, one of its devices.
+            if self.filter == "Constrained" and not (item.is_constrained() or (
+                    isinstance(item, Door) and any(d.is_constrained() for d in item.devices))):
                 continue
             # (2026-12-13) A door also matches when one of its devices does, so searching a
             # reader's ID or label finds the door it's on.
@@ -748,11 +743,15 @@ class ProXgressApp:
         if item.is_complete():
             label = "Complete"
         else:
-            label = f"Next stage: {item.STAGES[item.stage + 1]}"
+            label = f"Next stage: {item.next_stage_name()}"    # (2026-12-13) skips Constrained
         self.next_button = ft.FilledButton(label, icon=ft.Icons.ARROW_FORWARD, height=52,
                                            disabled=item.is_complete(), on_click=self.next_stage)
         self.back_button = ft.TextButton("Back one stage", icon=ft.Icons.UNDO,
                                          disabled=item.stage == 0, on_click=self.back_stage)
+        # (2026-12-13) Mark it blocked. The Next button then reads "Next stage: In progress".
+        self.constrained_button = ft.OutlinedButton(
+            "Constrained", icon=ft.Icons.BLOCK, tooltip="Blocked: say why in a note",
+            disabled=item.is_constrained() or item.is_complete(), on_click=self.mark_constrained)
 
         # Notes: one line each, or a hint when there are none. Then a box to add one
         # (pressing Enter in the box does the same as the send button).
@@ -793,7 +792,7 @@ class ProXgressApp:
             ft.Divider(),                      # a thin horizontal line
             *steps,
             self.next_button,
-            self.back_button,
+            ft.Row([self.constrained_button, self.back_button], wrap=True),
             ft.Divider(),
             ft.Text("Notes", weight=ft.FontWeight.BOLD),
             *notes,
@@ -809,7 +808,7 @@ class ProXgressApp:
         if device.is_complete():
             arrow_tip = "Complete"
         else:
-            arrow_tip = f"Next stage: {device.STAGES[device.stage + 1]}"
+            arrow_tip = f"Next stage: {device.next_stage_name()}"
         return ft.ListTile(
             dense=True, content_padding=ft.Padding.only(left=4),
             leading=ft.Icon(KIND_ICONS["Device"], color=self.stage_color(device)),
@@ -819,6 +818,18 @@ class ProXgressApp:
                                    on_click=lambda e: self.advance_device(device)),
             on_click=lambda e: self.select_item(device),
         )
+
+    def mark_constrained(self, e):
+        """(2026-12-13) The Constrained button: mark the open item blocked, with Undo, and put
+        the cursor in the note box so the reason can be typed straight away."""
+        item = self.selected
+        old = item.stage
+        item.set_stage("Constrained")
+        self.save()
+        self.show_detail()
+        self.note_field.autofocus = True       # a new box: set before the screen is redrawn
+        self.refresh_items()
+        self.offer_undo(f"{item.name}: Constrained. Add a note saying why.", item, old)
 
     def advance_device(self, device):
         """(2026-12-13) The arrow on a device in its door's panel: one stage on, with Undo."""
@@ -844,9 +855,10 @@ class ProXgressApp:
     def stage_step(self, index, stage):
         """STEP 8d. Return one line of the panel's stage list, for the stage at position index:
 
-            ✔  Rough-in              index BELOW the item's stage: done
-            ◉  Cable pulled          index EQUAL to the item's stage: where it is now (bold)
-            ○  Devices mounted       index ABOVE the item's stage: still to do
+            ✔  Not started           index BELOW the item's stage: done
+            ◉  In progress           index EQUAL to the item's stage: where it is now (bold)
+            ○  Complete              index ABOVE the item's stage: still to do
+            (2026-12-13: Constrained is never ticked, and shows ⊘ when it's the current stage)
 
         Return ft.Row([icon, text]). The item is self.selected; its stage number is
         self.selected.stage (0 = the first stage, like index).
@@ -863,11 +875,14 @@ class ProXgressApp:
         """
         current = self.selected.stage
 
-        if index < current:
+        # (2026-12-13) Constrained is a side-track (see models.py), so it never gets a tick
+        # for being "passed", and when it's the current stage it shows a block sign.
+        if index < current and stage != "Constrained":
             icon = ft.Icon(ft.Icons.CHECK_CIRCLE, color=theme.DONE)
             weight = ft.FontWeight.NORMAL
         elif index == current:
-            icon = ft.Icon(ft.Icons.ADJUST, color=self.stage_color(self.selected))
+            now_icon = ft.Icons.BLOCK if stage == "Constrained" else ft.Icons.ADJUST
+            icon = ft.Icon(now_icon, color=self.stage_color(self.selected))
             weight = ft.FontWeight.BOLD
         else:
             icon = ft.Icon(ft.Icons.RADIO_BUTTON_UNCHECKED, color=theme.NOT_STARTED)
@@ -897,7 +912,7 @@ class ProXgressApp:
         """
         if self.selected.stage == 0:
             return
-        self.selected.stage -= 1
+        self.selected.go_back()                # (2026-12-13) was stage -= 1: see PREVIOUS_STAGE in models.py
         self.save()
         self.show_detail()
         self.refresh_items()

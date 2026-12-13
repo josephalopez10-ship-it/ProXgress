@@ -45,13 +45,13 @@ def run_checks():
         d = Door("101")
         d.advance()
         return (d.stage, d.stage_name())
-    check("advance", advance_once, (1, "Rough-in"))
+    check("advance", advance_once, (1, "In progress"))
 
     def set_tested():
         d = Door("101")
-        d.set_stage("Tested")
+        d.set_stage("Constrained")
         return (d.stage_name(), d.is_complete())
-    check("set_stage + is_complete (not yet)", set_tested, ("Tested", False))
+    check("set_stage + is_complete (not yet)", set_tested, ("Constrained", False))
 
     def set_complete():
         d = Door("101")
@@ -89,9 +89,9 @@ def run_checks():
 
     def door_str():
         d = Door("101", location="Level 1")
-        d.set_stage("Tested")
+        d.set_stage("Constrained")
         return str(d)
-    check("__str__", door_str, "101 (Level 1): Tested")
+    check("__str__", door_str, "101 (Level 1): Constrained")
 
     print("--- 2. Door, Device, Camera ---")
     check("Door uses DOOR_STAGES", lambda: Door("101").STAGES, DOOR_STAGES)
@@ -126,11 +126,32 @@ def run_checks():
           ("0140", "KBW", "Data Hall 01", "SW-1", "7' - 10\"", "Not started"))
     check("Camera uses CAMERA_STAGES", lambda: Camera("0140").STAGES, CAMERA_STAGES)
 
-    def camera_aimed():
+    check("every kind has the same 4 stages (2026-12-13)",
+          lambda: (DOOR_STAGES == DEVICE_STAGES == CAMERA_STAGES, CAMERA_STAGES),
+          (True, ["Not started", "In progress", "Constrained", "Complete"]))
+
+    def walk(*moves, start="Not started"):
+        """Set the stage to start, then call each move ("advance" / "go_back"); the stages passed."""
         c = Camera("0140")
-        c.set_stage("Aimed & focused")
-        return c.stage_name()
-    check("Camera has its own stages", camera_aimed, "Aimed & focused")
+        c.set_stage(start)
+        seen = []
+        for move in moves:
+            getattr(c, move)()
+            seen.append(c.stage_name())
+        return seen
+    check("advance skips Constrained: Not started -> In progress -> Complete",
+          lambda: walk("advance", "advance"), ["In progress", "Complete"])
+    check("advance from Constrained -> In progress (the block is cleared)",
+          lambda: walk("advance", start="Constrained"), ["In progress"])
+    check("go_back: Complete -> In progress -> Not started -> (stays)",
+          lambda: walk("go_back", "go_back", "go_back", start="Complete"), ["In progress", "Not started", "Not started"])
+    check("go_back from Constrained -> In progress", lambda: walk("go_back", start="Constrained"), ["In progress"])
+    check("next_stage_name / previous_stage_name at the ends",
+          lambda: (Camera("1").next_stage_name(), Camera("1").previous_stage_name(),
+                   (lambda c: (c.set_stage("Complete"), c.next_stage_name())[1])(Camera("2"))),
+          ("In progress", None, None))
+    check("is_constrained", lambda: (lambda c: (c.is_constrained(), c.set_stage("Constrained"), c.is_constrained()))(
+          Camera("1")), (False, None, True))
     check("Camera.matches (type)", lambda: Camera("0140", camera_type="KBW").matches("kbw"), True)
 
     print("--- 3. Project ---")
@@ -212,11 +233,11 @@ def run_step3c_checks():
         return door
 
     check("Door details", lambda: door_with_devices().details(),
-          ["ID: D101", "Type: Door", "Location: Main Lobby", "Stage: Rough-in (2 of 8)",
+          ["ID: D101", "Type: Door", "Location: Main Lobby", "Stage: In progress (2 of 4)",
            "CAD ID: none", "Devices: CR-101, DC-101"])      # step 7 added the CAD ID line
     check("Door with no devices", lambda: Door("D9", "Roof").details()[-1], "Devices: none")
     check("Device details", lambda: door_with_devices().devices[0].details(),
-          ["ID: CR-101", "Type: Device", "Location: Main Lobby", "Stage: Not started (1 of 7)",
+          ["ID: CR-101", "Type: Device", "Location: Main Lobby", "Stage: Not started (1 of 4)",
            "Device type: Card reader", "Door: D101"])
 
     def camera_details():
@@ -224,7 +245,7 @@ def run_step3c_checks():
         cam.set_stage("Complete")
         return cam.details()
     check("Camera details", camera_details,
-          ["ID: CAM-01", "Type: Camera", "Location: Parking Lot", "Stage: Complete (9 of 9)",
+          ["ID: CAM-01", "Type: Camera", "Location: Parking Lot", "Stage: Complete (4 of 4)",
            "Camera type: Dome", "Switch: SW-1", "Mount height: 12 ft"])
 
     print("\n--- rename_door / rename_camera ---")
@@ -242,7 +263,7 @@ def run_step3c_checks():
     check("door moved to the new key", lambda: sorted(renamed_job().doors), ["D102", "D201"])
     check("door's item_id changed", lambda: renamed_job().doors["D201"].item_id, "D201")
     check("door kept its stage and devices", lambda: (renamed_job().doors["D201"].stage_name(),
-          len(renamed_job().doors["D201"].devices)), ("Rough-in", 2))
+          len(renamed_job().doors["D201"].devices)), ("In progress", 2))
     check("devices follow the door", lambda: [d.door_number for d in renamed_job().doors["D201"].devices],
           ["D201", "D201"])
     check("camera moved to the new key", lambda: sorted(renamed_job().cameras), ["CAM-02", "CAM-11"])

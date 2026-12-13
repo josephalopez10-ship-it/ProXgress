@@ -50,7 +50,7 @@ def make_project():
     project.add_camera(Camera("CAM-01", "Dome", "Parking Lot"))
     door1.set_stage("Complete")
     project.cameras["CAM-01"].set_stage("Complete")
-    door2.advance()                      # D102 -> Rough-in
+    door2.advance()                      # D102 -> In progress
     return project
 
 
@@ -105,7 +105,7 @@ check("column headers", lambda: [c.header for c in ui.items_table(items).columns
 check("one row per item", lambda: ui.items_table(items).row_count, 5)
 check("uses the title", lambda: ui.items_table(items, title="Doors").title, "Doors")
 check("shows each item's stage", lambda: all(word in table_text(ui.items_table(items))
-                                             for word in ["Rough-in", "Complete", "Not started"]), True)
+                                             for word in ["In progress", "Complete", "Not started"]), True)
 check("shows type and location", lambda: all(word in table_text(ui.items_table(items))
                                              for word in ["Device", "Server Room", "DC-101"]), True)
 check("empty list -> table with no rows", lambda: ui.items_table([]).row_count, 0)

@@ -6,7 +6,7 @@
     PAPER       the page               -> the background in light mode, text in dark mode
 
 Progress has its OWN colours, so red never means both "our brand" and "problem":
-    DONE (green), IN_PROGRESS (amber), NOT_STARTED (grey)
+    DONE (green), IN_PROGRESS (amber), NOT_STARTED (grey), CONSTRAINED (purple, 2026-12-13)
 
 HOW FLET THEMES WORK
     A Theme tells every control which colours to use. You don't colour each button yourself:
@@ -29,6 +29,11 @@ PAPER = "#F5F6F7"
 DONE = "#2E9E5B"
 IN_PROGRESS = "#E0A100"
 NOT_STARTED = "#8A9096"
+CONSTRAINED = "#8E5BD0"        # blocked: stands out without looking like the brand red
+
+# (2026-12-13) The colour of each stage, wherever a stage is drawn.
+STAGE_COLORS = {"Not started": NOT_STARTED, "In progress": IN_PROGRESS,
+                "Constrained": CONSTRAINED, "Complete": DONE}
 
 
 def light_theme():

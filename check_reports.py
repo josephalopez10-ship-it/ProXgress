@@ -32,7 +32,7 @@ def check(name, get_result, expected):
 
 
 def make_project():
-    """D101 (Complete, with CR-101 and DC-101), D102 (Rough-in), CAM-01 (Complete) = 5 items.
+    """D101 (Complete, with CR-101 and DC-101), D102 (In progress), CAM-01 (Complete) = 5 items.
     CR-101 has two notes. CAM-01's location has a comma in it, to test the CSV quoting."""
     project = Project("PHX-TEST")
     door1 = Door("D101", "Main Lobby")
@@ -107,7 +107,7 @@ try:
     print("\n--- stage_counts ---")
     doors = [item for item in items if type(item) is Door]
     expected_doors = {stage: 0 for stage in DOOR_STAGES}
-    expected_doors["Rough-in"] = 1
+    expected_doors["In progress"] = 1
     expected_doors["Complete"] = 1
     check("door counts", lambda: reports.stage_counts(doors, DOOR_STAGES), expected_doors)
     check("every stage, in order", lambda: list(reports.stage_counts(doors, DOOR_STAGES)), DOOR_STAGES)
@@ -134,7 +134,7 @@ try:
     print("\n--- item_row ---")
     project = make_project()
     check("door row", lambda: reports.item_row(project.doors["D102"]),
-          ["D102", "", "Door", "Server Room", "", "Rough-in", "no", ""])
+          ["D102", "", "Door", "Server Room", "", "In progress", "no", ""])
     check("device row: its door, notes joined", lambda: reports.item_row(project.doors["D101"].devices[0]),
           ["CR-101", "", "Device", "Main Lobby", "D101", "Not started", "no", "needs a new back box | check strike"])
     check("camera row", lambda: reports.item_row(project.cameras["CAM-01"]),
@@ -167,7 +167,7 @@ try:
     check("columns", lambda: headers(reports.stages_table(items, "Door")), ["Stage", "Count"])
     check("one row per door stage", lambda: reports.stages_table(items, "Door").row_count, len(DOOR_STAGES))
     check("camera stages", lambda: reports.stages_table(items, "Camera").row_count, len(CAMERA_STAGES))
-    check("shows a stage name", lambda: "Aimed & focused" in table_text(reports.stages_table(items, "Camera")), True)
+    check("shows a stage name", lambda: "Constrained" in table_text(reports.stages_table(items, "Camera")), True)
 
     print("\n--- show_report (main.py) ---")
     check("returns False", lambda: run(main.show_report, make_project(), [])[0], False)

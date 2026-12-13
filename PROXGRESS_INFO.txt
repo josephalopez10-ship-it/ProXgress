@@ -105,15 +105,21 @@ Project
   all_items() order: each door then its devices, then loose devices, then
   cameras.
 
-Install stages (editable lists at the top of models.py; everything else works
-from these lists):
+Install stages (2026-12-13, at Joseph's request: the company installs access
+control and cameras, it doesn't rough in or pull cable). One list for every
+kind, at the top of models.py (STAGES; DOOR_/DEVICE_/CAMERA_STAGES all point
+to it):
 
-  DOOR:    Not started > Rough-in > Cable pulled > Devices mounted >
-           Terminated > Programmed > Tested > Complete
-  DEVICE:  Not started > Cable pulled > Mounted > Terminated > Programmed >
-           Tested > Complete
-  CAMERA:  Not started > Cable pulled > Mounted > Terminated > Online >
-           Configured > Aimed & focused > Tested > Complete
+  Not started > In progress > Constrained > Complete
+
+  Constrained = blocked (say why in a note). It's a side-track, not a step:
+    advance() / Next:  Not started -> In progress -> Complete,
+                       Constrained -> In progress        (NEXT_STAGE)
+    go_back() / Back:  Complete or Constrained -> In progress -> Not started
+                                                         (PREVIOUS_STAGE)
+  next_stage_name(), previous_stage_name(), is_constrained().
+  Old saved stages (Rough-in, Tested...) load as "In progress" (OLD_STAGES).
+  The old 8/7/9-stage lists are in git history before 2026-12-13.
 
 
 -------------------------------------------------------------------------------
@@ -249,13 +255,16 @@ Structure: a ProXgressApp class with a NavigationRail:
   Dashboard  a progress card per kind + stage breakdown bars; Import PDF and
              Export CSV buttons (Export greyed out when there are no items)
   Items      search box, filter chips (all/doors/loose devices/cameras/
-             not complete), list capped at 200 rows, click a row to open
+             not complete/constrained; a door shows under Constrained when
+             one of its devices is), list capped at 200 rows, click a row to open
              the detail panel; Add item button.
              Devices on a door have NO row of their own (2026-12-13): the
              door's row says "N devices", and searching a device's ID or a
              reader label finds its door. Loose devices keep their rows.
   Detail     item info, stage list (click a stage to jump to it, with
-             Undo in the message), Next stage / Back one stage, notes,
+             Undo in the message), Next stage / Back one stage, a
+             Constrained button (marks it blocked, with Undo, and puts the
+             cursor in the note box), notes,
              Edit (pencil) and Delete (bin, asks first) buttons; saves
              after every change.
              A door's panel lists its devices under its info (2026-12-13):
@@ -342,8 +351,8 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-13 (doors and their devices + standard door devices):
-  check_models.py    65 pass
+Status on 2026-12-13 (doors/devices, standard devices, 4 stages):
+  check_models.py    71 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
   check_menu.py      61 pass
@@ -351,8 +360,8 @@ Status on 2026-12-13 (doors and their devices + standard door devices):
   check_reports.py   46 pass
   check_loose.py     35 pass
   check_cad.py       34 pass
-  check_gui.py       151 pass  (no window opens)
-  Total: 511 pass, 0 fail.
+  check_gui.py       158 pass  (no window opens)
+  Total: 524 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -404,6 +413,12 @@ Status on 2026-12-13 (doors and their devices + standard door devices):
             couldn't be applied (gui.py show_import_preview, and one line
             of Joseph's main.py import_pdf). Existing import checks updated
             for the extra devices; 9 new checks. All 511 checks pass.
+            Four stages for every kind (Claude, at Joseph's request): Not
+            started, In progress, Constrained, Complete; Next skips
+            Constrained; Constrained button, colour (purple) and filter
+            chip. Changed Joseph's back_stage (go_back) and stage_step (no
+            tick for Constrained, block sign when it's current). Checks
+            moved to the new stage names; 13 new. All 524 checks pass.
 
 
 -------------------------------------------------------------------------------

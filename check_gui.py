@@ -250,7 +250,7 @@ try:
         app.chips.controls[3].on_select(None)        # the Cameras chip
         return app.filter, [chip.selected for chip in app.chips.controls], len(app.item_list.controls)
     check("clicking the Cameras chip filters the list", chip_clicked,
-          ("Camera", [False, False, False, True, False], 1))
+          ("Camera", [False, False, False, True, False, False], 1))
 
     def big_job():
         app, page = make_app()
@@ -313,23 +313,29 @@ try:
         row = app.stage_step(index, item.STAGES[index])
         return type(row).__name__, row.controls[0].icon, row.controls[0].color, row.controls[1].value, \
             row.controls[1].weight == ft.FontWeight.BOLD
-    # door 2 at stage 2 ("Cable pulled")
-    check("a stage before the current one: done", lambda: step("2", 2, 1),
-          ("Row", ft.Icons.CHECK_CIRCLE, theme.DONE, "Rough-in", False))
-    check("the current stage: bold, amber", lambda: step("2", 2, 2),
-          ("Row", ft.Icons.ADJUST, theme.IN_PROGRESS, "Cable pulled", True))
-    check("a stage after it: still to do", lambda: step("2", 2, 3),
-          ("Row", ft.Icons.RADIO_BUTTON_UNCHECKED, theme.NOT_STARTED, "Devices mounted", False))
-    check("a complete door's last stage is green", lambda: step("1", 7, 7)[1:3], (ft.Icons.ADJUST, theme.DONE))
+    # (2026-12-13) The stages are Not started (0), In progress (1), Constrained (2), Complete (3).
+    # door 2 at stage 1 ("In progress")
+    check("a stage before the current one: done", lambda: step("2", 1, 0),
+          ("Row", ft.Icons.CHECK_CIRCLE, theme.DONE, "Not started", False))
+    check("the current stage: bold, amber", lambda: step("2", 1, 1),
+          ("Row", ft.Icons.ADJUST, theme.IN_PROGRESS, "In progress", True))
+    check("a stage after it: still to do", lambda: step("2", 1, 3),
+          ("Row", ft.Icons.RADIO_BUTTON_UNCHECKED, theme.NOT_STARTED, "Complete", False))
+    check("a complete door's last stage is green", lambda: step("1", 3, 3)[1:3], (ft.Icons.ADJUST, theme.DONE))
+    check("Constrained now: a purple block sign", lambda: step("2", 2, 2),
+          ("Row", ft.Icons.BLOCK, theme.CONSTRAINED, "Constrained", True))
+    check("a complete door doesn't tick Constrained (it's a side-track)", lambda: step("1", 3, 2)[1],
+          ft.Icons.RADIO_BUTTON_UNCHECKED)
     def steps_in_panel():
         app, page = items_page()
         row_for(app, "2").on_click(None)
-        step_icons = (ft.Icons.CHECK_CIRCLE, ft.Icons.ADJUST, ft.Icons.RADIO_BUTTON_UNCHECKED)
+        step_icons = (ft.Icons.CHECK_CIRCLE, ft.Icons.ADJUST, ft.Icons.RADIO_BUTTON_UNCHECKED, ft.Icons.BLOCK)
         # Since step 8i each stage line is wrapped in a clickable Container: look inside it.
-        lines = [c.content if type(c).__name__ == "Container" else c for c in app.detail.content.controls]
+        # (2026-12-13: only the Containers, since the Constrained button sits in a Row with a BLOCK icon too)
+        lines = [c.content for c in app.detail.content.controls if type(c).__name__ == "Container"]
         return sum(1 for c in lines
                    if type(c).__name__ == "Row" and getattr(c.controls[0], "icon", None) in step_icons)
-    check("the panel shows one step per door stage", steps_in_panel, 8)
+    check("the panel shows one step per door stage", steps_in_panel, 4)
 
     print("\n--- 8d: next_stage and back_stage ---")
 
@@ -344,21 +350,58 @@ try:
         saved = storage.load_project("SITE", TEMP)
         saved_item = next(i for i in saved.all_items() if i.item_id == item_id)
         return item.stage, saved_item.stage, row_for(app, item_id).trailing.value, app.next_button.content
-    check("Next: stage +1, saved to the file, row updated, button shows the next one",
-          lambda: after("next_stage"), (1, 1, "Rough-in", "Next stage: Cable pulled"))
-    check("Next twice", lambda: after("next_stage", "next_stage")[:3], (2, 2, "Cable pulled"))
+    check("Next: saved to the file, row updated, button shows the next one (skips Constrained)",
+          lambda: after("next_stage"), (1, 1, "In progress", "Next stage: Complete"))
+    check("Next twice", lambda: after("next_stage", "next_stage")[:3], (3, 3, "Complete"))
+    check("Next from Constrained -> In progress", lambda: after("next_stage", start=2)[:3], (1, 1, "In progress"))
 
     def finished():
         app, page = items_page()
         door = app.project.doors["2"]
-        door.stage = 6
+        door.stage = 1
         row_for(app, "2").on_click(None)
         app.next_stage(None)
         return door.is_complete(), app.next_button.disabled, row_for(app, "2").leading.color
     check("Next to Complete: button greys out, row turns green", finished, (True, True, theme.DONE))
-    check("Back: stage -1, saved", lambda: after("back_stage", start=3)[:3], (2, 2, "Cable pulled"))
+    check("Back from Complete -> In progress, saved", lambda: after("back_stage", start=3)[:3], (1, 1, "In progress"))
     check("Back at the first stage does nothing (no crash, stays 0)", lambda: after("back_stage")[:2], (0, 0))
-    check("Next then Back -> where it started", lambda: after("next_stage", "back_stage", start=2)[:2], (2, 2))
+    check("Next then Back -> where it started", lambda: after("next_stage", "back_stage", start=1)[:2], (1, 1))
+
+    print("\n--- Constrained (added by Claude, 2026-12-13) ---")
+
+    def constrained_clicked():
+        app, page = items_page()
+        row_for(app, "2").on_click(None)
+        app.constrained_button.on_click(None)
+        on_disk = storage.load_project("SITE", TEMP).doors["2"]
+        row = row_for(app, "2")
+        bar = page.dialogs[-1]
+        return (on_disk.stage_name(), row.trailing.value, row.leading.color, app.constrained_button.disabled,
+                app.next_button.content, bar.content.value, bar.action, app.note_field.autofocus)
+    check("Constrained button: saved, row purple, button greyed, Next = In progress, Undo, note box ready",
+          constrained_clicked,
+          ("Constrained", "Constrained", theme.CONSTRAINED, True, "Next stage: In progress",
+           "2 - CAD-ROOF: Constrained. Add a note saying why.", "Undo", True))
+
+    def constrained_undone():
+        app, page = items_page()
+        app.project.doors["2"].set_stage("In progress")
+        row_for(app, "2").on_click(None)
+        app.constrained_button.on_click(None)
+        page.dialogs[-1].on_action(None)
+        return storage.load_project("SITE", TEMP).doors["2"].stage_name()
+    check("Undo puts it back to the stage before", constrained_undone, "In progress")
+    check("a complete item's Constrained button is greyed out",
+          lambda: (lambda a: (row_for(a, "1").on_click(None), a.constrained_button.disabled)[1])(items_page()[0]), True)
+
+    def constrained_chip():
+        app, page = items_page()
+        app.project.cameras["CAM-1"].set_stage("Constrained")
+        app.project.doors["2"].devices[0].set_stage("Constrained")     # RDR-2, on door 2
+        app.set_filter("Constrained")
+        return [tile.title.value.split(" - ")[0] for tile in app.item_list.controls]
+    check("Constrained chip: constrained items, and doors with a constrained device", constrained_chip,
+          ["2", "CAM-1"])
 
     print("\n--- 8d: the rest of the panel (written for you) ---")
 
@@ -886,18 +929,18 @@ try:
         return app, page, before
 
     def jump_forward():
-        app, page, before = jumped("2", 4)                   # door 2: Not started -> Terminated
+        app, page, before = jumped("2", 2)                   # door 2: Not started -> Constrained
         on_disk = storage.load_project("SITE", TEMP).doors["2"]
         return (app.selected.stage, on_disk.stage, row_for(app, "2").trailing.value,
                 app.next_button.content, page.updates > before)
-    check("click 'Terminated': stage 4, saved, row and Next button updated", jump_forward,
-          (4, 4, "Terminated", "Next stage: Programmed", True))
+    check("click 'Constrained': stage 2, saved, row and Next button updated", jump_forward,
+          (2, 2, "Constrained", "Next stage: In progress", True))
 
     def undo_offered():
-        app, page, before = jumped("2", 4)
+        app, page, before = jumped("2", 2)
         bar = page.dialogs[-1]
         return type(bar).__name__, bar.content.value, bar.action
-    check("says what happened, with Undo", undo_offered, ("SnackBar", "2 - CAD-ROOF: Terminated", "Undo"))
+    check("says what happened, with Undo", undo_offered, ("SnackBar", "2 - CAD-ROOF: Constrained", "Undo"))
 
     def undone():
         app, page, before = jumped("CAM-1", 3)
@@ -908,26 +951,25 @@ try:
     def undo_from_middle():
         app, page = items_page()
         open_item(app, "RDR-2")
-        app.next_stage(None)
-        app.next_stage(None)                                 # now at stage 2
-        stage_lines(app)[5].on_click(None)                   # jump to 5
+        app.next_stage(None)                                 # now at stage 1 (In progress)
+        stage_lines(app)[2].on_click(None)                   # jump to 2 (Constrained)
         page.dialogs[-1].on_action(None)                     # Undo
         return app.selected.stage
-    check("Undo goes back to the stage it was AT (2), not to the start", undo_from_middle, 2)
+    check("Undo goes back to the stage it was AT (1), not to the start", undo_from_middle, 1)
 
     def same_stage():
         app, page = items_page()
-        row_for(app, "1").on_click(None)                     # door 1 is Complete (stage 7)
+        row_for(app, "1").on_click(None)                     # door 1 is Complete (stage 3)
         saved_before = storage.project_path("SITE", TEMP).stat().st_mtime_ns
-        stage_lines(app)[7].on_click(None)                   # click the stage it's already at
+        stage_lines(app)[3].on_click(None)                   # click the stage it's already at
         saved_after = storage.project_path("SITE", TEMP).stat().st_mtime_ns
         return app.selected.stage, page.dialogs, saved_after == saved_before
-    check("clicking the stage it's already at does nothing (no save, no message)", same_stage, (7, [], True))
+    check("clicking the stage it's already at does nothing (no save, no message)", same_stage, (3, [], True))
 
     def jump_back():
-        app, page, before = jumped("1", 1)                   # door 1: Complete -> Rough-in
+        app, page, before = jumped("1", 1)                   # door 1: Complete -> In progress
         return app.selected.stage, app.selected.is_complete(), app.next_button.disabled
-    check("jumping backwards works too (Complete -> Rough-in)", jump_back, (1, False, False))
+    check("jumping backwards works too (Complete -> In progress)", jump_back, (1, False, False))
 
     print("\n--- 8i: deleting an item ---")
 
@@ -1101,7 +1143,7 @@ try:
         return (app.selected.item_id, on_disk.stage, device_tiles(app)[0].subtitle.value,
                 bar.content.value, bar.action)
     check("the arrow moves the device on, saves, stays on the door, offers Undo", arrow_clicked,
-          ("2", 1, "RDR-2 · Cable pulled", "RDR-2: Cable pulled", "Undo"))
+          ("2", 1, "RDR-2 · In progress", "RDR-2: In progress", "Undo"))
 
     def arrow_undone():
         app, page = items_page()

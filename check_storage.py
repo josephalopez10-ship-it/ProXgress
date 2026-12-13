@@ -42,15 +42,15 @@ def sample_project():
     job = Project("TEST01")
     door = Door("101", location="Level 1")
     reader = Device("050", "CARD READER")
-    reader.set_stage("Programmed")
+    reader.set_stage("Constrained")
     door.add_device(reader)
     door.add_device(Device("051", "DOOR CONTACT"))
-    door.set_stage("Terminated")
+    door.set_stage("Constrained")
     door.add_note("Frame wrong size")
     job.add_door(door)
     job.add_door(Door("102", location="Level 2"))
     cam = Camera("0140", camera_type="KBW", location="Hall", switch="SW-1", mount_height="9' - 6\"")
-    cam.set_stage("Aimed & focused")
+    cam.set_stage("Constrained")
     cam.add_note("Check focus at night")
     job.add_camera(cam)
     return job
@@ -63,11 +63,11 @@ def run_checks():
         door = Door("101", location="Level 1")
         d = Device("050", "CARD READER")
         door.add_device(d)
-        d.set_stage("Programmed")
+        d.set_stage("Constrained")
         d.add_note("a")
         return d.to_dict()
     check("Device.to_dict (no location or door_number: the door has them)", reader_dict,
-          {"item_id": "050", "stage": "Programmed", "notes": ["a"], "device_type": "CARD READER"})
+          {"item_id": "050", "stage": "Constrained", "notes": ["a"], "device_type": "CARD READER"})
 
     def notes_copied():
         d = Device("050", "LOCK")
@@ -101,24 +101,24 @@ def run_checks():
 
     def restore():
         d = Door("101")
-        d.restore_progress({"stage": "Tested", "notes": ["a", "b"]})
+        d.restore_progress({"stage": "Constrained", "notes": ["a", "b"]})
         return (d.stage_name(), d.notes)
-    check("restore_progress", restore, ("Tested", ["a", "b"]))
+    check("restore_progress", restore, ("Constrained", ["a", "b"]))
 
     def device_round_trip():
         original = Device("050", "CARD READER")
-        original.set_stage("Programmed")
+        original.set_stage("Constrained")
         copy = Device.from_dict(original.to_dict())
         return (type(copy).__name__, copy.item_id, copy.device_type, copy.stage_name())
-    check("Device.from_dict", device_round_trip, ("Device", "050", "CARD READER", "Programmed"))
+    check("Device.from_dict", device_round_trip, ("Device", "050", "CARD READER", "Constrained"))
 
     def old_format_device():
-        old = {"item_id": "050", "location": "Level 1", "stage": "Mounted", "notes": [],
+        old = {"item_id": "050", "location": "Level 1", "stage": "Mounted", "notes": [],   # an old stage too
                "device_type": "CARD READER", "door_number": "101"}
         copy = Device.from_dict(old)
         return (copy.item_id, copy.device_type, copy.stage_name())
-    check("Device.from_dict still reads OLD saved files", old_format_device,
-          ("050", "CARD READER", "Mounted"))
+    check("Device.from_dict still reads OLD saved files (old stage names load as In progress, 2026-12-13)",
+          old_format_device, ("050", "CARD READER", "In progress"))
 
     def loaded_device_follows_door():
         copy = Door.from_dict(sample_project().doors["101"].to_dict())
@@ -128,12 +128,12 @@ def run_checks():
 
     def camera_round_trip():
         original = Camera("0140", camera_type="KBW", location="Hall", switch="SW-1", mount_height="9'")
-        original.set_stage("Online")
+        original.set_stage("Constrained")
         original.add_note("x")
         copy = Camera.from_dict(original.to_dict())
         return (type(copy).__name__, copy.camera_type, copy.switch, copy.mount_height,
                 copy.stage_name(), copy.notes)
-    check("Camera.from_dict", camera_round_trip, ("Camera", "KBW", "SW-1", "9'", "Online", ["x"]))
+    check("Camera.from_dict", camera_round_trip, ("Camera", "KBW", "SW-1", "9'", "Constrained", ["x"]))
 
     def door_round_trip():
         original = sample_project().doors["101"]
@@ -141,8 +141,8 @@ def run_checks():
         return (type(copy).__name__, copy.stage_name(), copy.notes,
                 [(type(d).__name__, d.item_id, d.stage_name()) for d in copy.devices])
     check("Door.from_dict (devices rebuilt as Device objects)", door_round_trip,
-          ("Door", "Terminated", ["Frame wrong size"],
-           [("Device", "050", "Programmed"), ("Device", "051", "Not started")]))
+          ("Door", "Constrained", ["Frame wrong size"],
+           [("Device", "050", "Constrained"), ("Device", "051", "Not started")]))
 
     def project_round_trip():
         copy = Project.from_dict(sample_project().to_dict())
@@ -173,7 +173,7 @@ def run_checks():
             return (job.name, door.stage_name(), door.notes, door.devices[0].stage_name(),
                     job.cameras["0140"].stage_name())
         check("load_project", load_back,
-              ("TEST01", "Terminated", ["Frame wrong size"], "Programmed", "Aimed & focused"))
+              ("TEST01", "Constrained", ["Frame wrong size"], "Constrained", "Constrained"))
 
         def second_save_makes_backup():
             job = storage.load_project("TEST01", folder)

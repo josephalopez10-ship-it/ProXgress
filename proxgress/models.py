@@ -95,41 +95,37 @@ NEW IDEA: OVERRIDING a property  (step 7)
 """
 
 
-# Install stages, in order. Edit these to match how YOUR jobs are tracked:
-# every method below works from these lists, so nothing else needs to change.
-
-DOOR_STAGES = [
+# Install stages. (2026-12-13, at Joseph's request: the company installs the devices and
+# cameras, it doesn't rough in or pull cable, so the long per-kind lists became one short
+# list for every kind.) Every method below works from this list.
+STAGES = [
     "Not started",
-    "Rough-in",           # back boxes, conduit, door prep
-    "Cable pulled",
-    "Devices mounted",    # reader, lock, contact, REX installed
-    "Terminated",         # field and panel terminations done
-    "Programmed",         # door added and configured in the access control system
-    "Tested",             # functional test: badge, lock, contact, REX, alarms
-    "Complete",           # punch list closed and accepted
-]
-
-DEVICE_STAGES = [
-    "Not started",
-    "Cable pulled",
-    "Mounted",
-    "Terminated",
-    "Programmed",
-    "Tested",
+    "In progress",
+    "Constrained",        # blocked: waiting on someone or something (say why in a note)
     "Complete",
 ]
 
-CAMERA_STAGES = [
-    "Not started",
-    "Cable pulled",
-    "Mounted",
-    "Terminated",
-    "Online",             # powered (PoE) and reachable on the network
-    "Configured",         # IP, name and settings set; added to the NVR/VMS
-    "Aimed & focused",    # field of view verified
-    "Tested",             # recording and viewing verified
-    "Complete",
-]
+# Doors, devices and cameras all use the same stages. The three names are kept because
+# reports and the dashboard ask for "the Door stages", "the Camera stages" and so on.
+DOOR_STAGES = DEVICE_STAGES = CAMERA_STAGES = STAGES
+
+# Constrained is a side-track, not a step on the way to Complete, so "next" and "back"
+# aren't simply the neighbours in the list:
+NEXT_STAGE = {                # what the Next stage button does
+    "Not started": "In progress",
+    "In progress": "Complete",          # skips Constrained
+    "Constrained": "In progress",       # the block is cleared: back to work
+}
+PREVIOUS_STAGE = {            # what Back one stage does (to undo a mis-click)
+    "In progress": "Not started",
+    "Constrained": "In progress",
+    "Complete": "In progress",
+}
+
+# Stages from before 2026-12-13. A project saved with one of these loads as "In progress"
+# (it had started, and wasn't complete).
+OLD_STAGES = {"Rough-in", "Cable pulled", "Devices mounted", "Mounted", "Terminated", "Programmed",
+              "Online", "Configured", "Aimed & focused", "Tested"}
 
 
 class InstallItem:
@@ -142,14 +138,14 @@ class InstallItem:
         door.stage              -> 0              (an index into self.STAGES)
         door.notes              -> []
         door.stage_name()       -> "Not started"
-        door.advance()          # move to the next stage
-        door.stage_name()       -> "Rough-in"
-        door.set_stage("Tested")
+        door.advance()          # move to the next stage (see NEXT_STAGE)
+        door.stage_name()       -> "In progress"
+        door.set_stage("Constrained")
         door.is_complete()      -> False
         door.add_note("Frame wrong size, waiting on GC")
         door.notes              -> ["Frame wrong size, waiting on GC"]
         door.matches("sector a")  -> True     (search: case-insensitive)
-        str(door)               -> "162.1.2 (Level 1 - Sector A): Tested"
+        str(door)               -> "162.1.2 (Level 1 - Sector A): Constrained"
     """
 
     STAGES = ["Not started", "Complete"]   # placeholder: each subclass sets its own
@@ -163,13 +159,31 @@ class InstallItem:
         """Return the name of the current stage."""
         return self.STAGES[self.stage]
 
+    def next_stage_name(self):
+        """(2026-12-13) The stage advance() moves to, or None once it's complete (see NEXT_STAGE)."""
+        return NEXT_STAGE.get(self.stage_name())
+
+    def previous_stage_name(self):
+        """(2026-12-13) The stage go_back() moves to, or None at "Not started" (see PREVIOUS_STAGE)."""
+        return PREVIOUS_STAGE.get(self.stage_name())
+
     def advance(self):
-        """Move to the next stage.
-        If already at the last stage, raise ValueError(f"{item_id} is already complete").
+        """Move to the next stage: Not started -> In progress -> Complete, and Constrained ->
+        In progress (Constrained is skipped on the way: see NEXT_STAGE).
+        If already complete, raise ValueError(f"{item_id} is already complete").
         """
         if self.is_complete():
             raise ValueError(f"{self.item_id} is already complete")
-        self.stage += 1
+        self.set_stage(self.next_stage_name())
+
+    def go_back(self):
+        """(2026-12-13) Undo a mis-click: Complete or Constrained -> In progress -> Not started.
+        Does nothing at "Not started"."""
+        if self.previous_stage_name():
+            self.set_stage(self.previous_stage_name())
+
+    def is_constrained(self):
+        return self.stage_name() == "Constrained"
 
     def set_stage(self, stage_name):
         """Jump straight to a stage by name, e.g. set_stage("Tested").
@@ -227,7 +241,10 @@ class InstallItem:
             item.notes         -> ["a"]
         Hint: you already wrote the method that sets a stage by name.
         """
-        self.set_stage(data["stage"])
+        stage = data["stage"]
+        if stage in OLD_STAGES:               # saved before 2026-12-13: started, not complete
+            stage = "In progress"
+        self.set_stage(stage)
         self.notes = list(data["notes"])
 
     def details(self):
