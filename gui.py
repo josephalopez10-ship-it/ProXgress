@@ -1374,7 +1374,12 @@ class ProXgressApp:
             6. self.page.show_dialog(ft.SnackBar(ft.Text(f"Deleted {name}.")))
         Why step 1 first? After step 5, self.selected is None: there's no item left to ask.
         """
-        pass
+        name = self.selected.name
+        self.delete_item_from_project(self.selected)
+        self.save()
+        self.page.pop_dialog()
+        self.close_detail(None)
+        self.page.show_dialog(ft.SnackBar(ft.Text(f"Deleted {name}.")))
 
     def delete_project_dialog(self, name):
         """The bin button on a project's tile: the user must type the name before Delete works."""
