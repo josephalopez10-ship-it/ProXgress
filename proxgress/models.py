@@ -107,10 +107,14 @@ STAGES = [
 
 # Doors, devices and cameras all use the same stages. The three names are kept because
 # reports and the dashboard ask for "the Door stages", "the Camera stages" and so on.
+# A = B = C = x is a "chained assignment": all four names now point at the SAME list
+# (not three copies), so changing STAGES changes them all.
 DOOR_STAGES = DEVICE_STAGES = CAMERA_STAGES = STAGES
 
 # Constrained is a side-track, not a step on the way to Complete, so "next" and "back"
-# aren't simply the neighbours in the list:
+# aren't simply the neighbours in the list. A dict says it directly: look up where you
+# are now (the key) to get where you go (the value). "Complete" has no entry in
+# NEXT_STAGE, so NEXT_STAGE.get("Complete") gives None: nothing comes after it.
 NEXT_STAGE = {                # what the Next stage button does
     "Not started": "In progress",
     "In progress": "Complete",          # skips Constrained
@@ -123,7 +127,8 @@ PREVIOUS_STAGE = {            # what Back one stage does (to undo a mis-click)
 }
 
 # Stages from before 2026-12-13. A project saved with one of these loads as "In progress"
-# (it had started, and wasn't complete).
+# (it had started, and wasn't complete). Curly brackets with no colons make a SET: like a
+# list, but "x in a_set" is instant and the order doesn't matter (see restore_progress).
 OLD_STAGES = {"Rough-in", "Cable pulled", "Devices mounted", "Mounted", "Terminated", "Programmed",
               "Online", "Configured", "Aimed & focused", "Tested"}
 
@@ -158,17 +163,28 @@ class InstallItem:
     # (2026-12-13) stage is a property, so EVERY way of changing it (advance, set_stage,
     # go_back, or plain item.stage = 2 as the GUI's Undo does) runs stage_changed().
     # A Device uses that to update its door (see DOOR STAGE FOLLOWS ITS DEVICES in Door).
+    #
+    # How a property with a SETTER works (you met read-only properties in step 6):
+    #     item.stage          -> Python runs the first method below (the "getter")
+    #     item.stage = 2      -> Python runs the second one (the "setter"), with value = 2
+    # So code elsewhere still just reads and writes item.stage, but every write now
+    # passes through our method, where we can do something extra.
+    # The number itself is kept in self._stage. It can't be kept in self.stage: that
+    # name IS the property, so "self.stage = value" in the setter would call the setter
+    # again, forever. The _ in front is the usual Python way to say "inside use only".
     @property
     def stage(self):
         return self._stage
 
     @stage.setter
     def stage(self, value):
-        self._stage = value
-        self.stage_changed()
+        self._stage = value                   # store the new stage number...
+        self.stage_changed()                  # ...then let the item react to it
 
     def stage_changed(self):
-        """Called after every stage change. Nothing to do for most items; Device overrides it."""
+        """Called after every stage change. Nothing to do for most items; Device overrides it.
+        (A method can be just a docstring: it does nothing, but subclasses can replace it.
+        That's the same overriding idea as Door.name replacing InstallItem.name.)"""
 
     def stage_name(self):
         """Return the name of the current stage."""
@@ -176,6 +192,7 @@ class InstallItem:
 
     def next_stage_name(self):
         """(2026-12-13) The stage advance() moves to, or None once it's complete (see NEXT_STAGE)."""
+        # dict.get(key) is like dict[key], but gives None for a missing key instead of a KeyError.
         return NEXT_STAGE.get(self.stage_name())
 
     def previous_stage_name(self):
@@ -194,7 +211,7 @@ class InstallItem:
     def go_back(self):
         """(2026-12-13) Undo a mis-click: Complete or Constrained -> In progress -> Not started.
         Does nothing at "Not started"."""
-        if self.previous_stage_name():
+        if self.previous_stage_name():        # None (at "Not started") counts as False: skip
             self.set_stage(self.previous_stage_name())
 
     def is_constrained(self):
@@ -337,10 +354,13 @@ class Door(InstallItem):
 
     def reader_label(self):
         """The label to name this door by: its CARD READER's, else the first device label, else ""."""
+        # Only the devices that HAVE a label ("" counts as False, so unlabelled ones are left out).
         labelled = [device for device in self.devices if device.label]
         for device in labelled:
-            if device.device_type.upper() == "CARD READER":
+            if device.device_type.upper() == "CARD READER":   # the card reader's label wins
                 return device.label
+        # No card reader with a label: the first labelled device (e.g. an iris reader), or "".
+        # "a if condition else b" is a one-line if/else that gives a value.
         return labelled[0].label if labelled else ""
 
     def matches(self, text):
@@ -353,24 +373,31 @@ class Door(InstallItem):
 
     def remove_device(self, device):
         """(2026-12-13) Take a device off this door, then re-check the door's stage."""
-        self.devices.remove(device)
-        device.door = None
-        self.sync_with_devices()
+        self.devices.remove(device)           # out of the door's list...
+        device.door = None                    # ...and the device forgets its door
+        self.sync_with_devices()              # e.g. the constrained device just went: maybe not any more
 
     def sync_with_devices(self):
         """(2026-12-13) Set the door's stage from its devices' stages (see the class docstring)."""
-        if not self.devices:
+        if not self.devices:                  # no devices: nothing to go by, leave the door alone
             return
+        # Every device's stage name, e.g. ["Complete", "In progress", "Complete"]
         stages = [device.stage_name() for device in self.devices]
-        if "Constrained" in stages:
+        # The rules, checked in order. The FIRST one that's true decides (if / elif / elif).
+        if "Constrained" in stages:           # one blocked device blocks the whole door
             new = "Constrained"
+        # all(...) is True when EVERY value is True; any(...) when AT LEAST ONE is.
+        # (stage == "Complete" for stage in stages) is like a list comprehension without
+        # the [ ]: it makes the True/False values one at a time for all() to check.
         elif all(stage == "Complete" for stage in stages):
             new = "Complete"
+        # Not every device is done. If the door was marked Complete or Constrained, that's
+        # no longer true; and if any device has started, so has the door.
         elif self.stage_name() in ("Complete", "Constrained") or any(s != "Not started" for s in stages):
             new = "In progress"
         else:
             return                            # nothing has started: leave the door alone
-        if new != self.stage_name():
+        if new != self.stage_name():          # only change (and so only save) when it's different
             self.set_stage(new)
 
     def to_dict(self):
@@ -443,6 +470,10 @@ class Device(InstallItem):
     def stage_changed(self):
         """(2026-12-13) A device on a door updates the door's stage (see Door.sync_with_devices).
         getattr: during __init__ the stage is set before self.door exists."""
+        # getattr(obj, "name", default) is obj.name, but gives default instead of an error
+        # when obj has no such attribute yet. Here's why it's needed: Device.__init__ calls
+        # super().__init__, which sets self.stage = 0, which runs THIS method, and that
+        # happens one line before Device.__init__ gets to "self.door = None".
         door = getattr(self, "door", None)
         if door is not None:
             door.sync_with_devices()
@@ -535,7 +566,8 @@ class Camera(InstallItem):
     @property
     def name(self):
         """ "<type>-<ID>", e.g. "KBO-0001"; just the ID when the type is blank."""
-        if self.camera_type:
+        # Same idea as Door.name (step 7): this replaces InstallItem's name, for cameras only.
+        if self.camera_type:                  # "" counts as False
             return f"{self.camera_type}-{self.item_id}"
         return self.item_id
 

@@ -445,6 +445,9 @@ Status on 2026-12-13 (... 4 stages, camera names, door follows devices):
             delete_item_from_project, main.py delete_item) and to re-check
             the door after adding a device (add_item_to_project,
             main.py add_device). 16 new checks. All 544 checks pass.
+            Claude added teaching comments to all of the day's new code
+            (models.py, importer.py, gui.py, theme.py, reports.py): property
+            setters, getattr, any/all, regex, dict.get, comprehensions...
 
 
 -------------------------------------------------------------------------------

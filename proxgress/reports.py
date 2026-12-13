@@ -132,7 +132,9 @@ def item_row(item):
     complete = "yes" if item.is_complete() else "no"
     notes = " | ".join(item.notes)
     cad = item.cad_id if isinstance(item, Door) else ""
-    code = item.camera_type if isinstance(item, Camera) else ""     # (2026-12-13)
+    # (2026-12-13) The camera's type code (KBO, KBW...). Doors and devices have no
+    # camera_type, so they get "" (the same isinstance idea as cad and door above).
+    code = item.camera_type if isinstance(item, Camera) else ""
     row = [name, cad, type_kind, code, location, door, stage, complete, notes]
     return row
 
