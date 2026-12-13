@@ -262,6 +262,14 @@ class Door(InstallItem):
         door.name               -> "260.3 - PHX53-CFS11X-303"
         Door("260.4").name      -> "260.4"                  (no CAD ID: just the number)
         door.matches("cfs11x")  -> True                     (search looks in the CAD ID too)
+
+    READER LABELS (added by Claude, 2026-12-13)
+        In the riser schedule a card reader's row has the door type and device ID, e.g.
+        CFS31X and 152; together they're the reader's label, "CFS31X-152" (Device.label).
+        A door is named after its card reader's label when it has one:
+            door 131.2 with a CARD READER labelled CFS31X-152   -> "131.2 - CFS31X-152"
+        No card reader with a label -> any device's label (e.g. an iris-only door),
+        then the CAD ID, then just the number.
     """
 
     STAGES = DOOR_STAGES
@@ -274,12 +282,24 @@ class Door(InstallItem):
 
     @property
     def name(self):
-        """f"{number} - {cad_id}" if the door has a CAD ID, otherwise just the number.
-        Worked out every time, so it follows a renamed door or a CAD ID added later.
+        """f"{number} - {reader label}" if one of its devices has a label (see READER LABELS),
+        else f"{number} - {cad_id}" if it has a CAD ID, otherwise just the number.
+        Worked out every time, so it follows a renamed door or a label/CAD ID added later.
         """
+        label = self.reader_label()
+        if label:
+            return f"{self.item_id} - {label}"
         if self.cad_id:
             return f"{self.item_id} - {self.cad_id}"
         return self.item_id
+
+    def reader_label(self):
+        """The label to name this door by: its CARD READER's, else the first device label, else ""."""
+        labelled = [device for device in self.devices if device.label]
+        for device in labelled:
+            if device.device_type.upper() == "CARD READER":
+                return device.label
+        return labelled[0].label if labelled else ""
 
     def matches(self, text):
         """Everything the parent's matches checks (super()), OR text is in the CAD ID."""
@@ -356,9 +376,10 @@ class Device(InstallItem):
 
     STAGES = DEVICE_STAGES
 
-    def __init__(self, device_id, device_type):
+    def __init__(self, device_id, device_type, label=""):
         super().__init__(device_id)
         self.device_type = device_type
+        self.label = label            # e.g. "CFS31X-152" for a card reader ("" if none; see Door)
         self.door = None
         self._location = "" # STEP 6: add  self._location = ""  here (a loose device's own location)
 
@@ -386,7 +407,8 @@ class Device(InstallItem):
         return self.door.item_id
 
     def matches(self, text):
-        return super().matches(text) or text.lower() in self.device_type.lower()
+        return (super().matches(text) or text.lower() in self.device_type.lower()
+                or text.lower() in self.label.lower())
 
     def to_dict(self):
         """Everything InstallItem saves, PLUS "device_type".
@@ -397,11 +419,13 @@ class Device(InstallItem):
         if self.door is not None:
             del data["location"]
         data["device_type"] = self.device_type
+        if self.label:                # only saved when there is one, so older files look the same
+            data["label"] = self.label
         return data
 
     @classmethod
     def from_dict(cls, data):
-        device = cls(data["item_id"], data["device_type"])
+        device = cls(data["item_id"], data["device_type"], data.get("label", ""))
         device.location = data.get("location", "")
         device.restore_progress(data)
         return device
@@ -413,6 +437,8 @@ class Device(InstallItem):
         """
         lines = super().details()
         lines.append(f"Device type: {self.device_type}")
+        if self.label:
+            lines.append(f"Label: {self.label}")
         door_name = self.door.name if self.door is not None else ""
         lines.append(f"Door: {door_name}")
         return lines

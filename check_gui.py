@@ -203,10 +203,10 @@ try:
         app, page = site_app()
         app.filter, app.search_text = filter_key, text
         return [item.item_id for item in app.matching_items()]
-    check("All, no search -> every item, in order", found, ["1", "2", "RDR-2", "CAM-1"])
+    check("All, no search -> every item except door devices, in order", found, ["1", "2", "CAM-1"])
     check("Doors only", lambda: found("Door"), ["1", "2"])
-    check("Devices only", lambda: found("Device"), ["RDR-2"])
-    check("Not complete leaves out door 1", lambda: found("Not complete"), ["2", "RDR-2", "CAM-1"])
+    check("Loose devices only (RDR-2 is on door 2, so: none)", lambda: found("Device"), [])
+    check("Not complete leaves out door 1", lambda: found("Not complete"), ["2", "CAM-1"])
     check("search by location, any case", lambda: found(text="PARK"), ["CAM-1"])
     check("search finds a door by its CAD ID", lambda: found(text="cad-roof"), ["2"])
     check("filter AND search together", lambda: (found("Door", "roof"), found("Camera", "roof")), (["2"], []))
@@ -220,7 +220,7 @@ try:
     check("returns a ListTile", lambda: type(tile_for("2")).__name__, "ListTile")
     check("title is the item's name (door shows its CAD ID)", lambda: tile_for("2").title.value, "2 - CAD-ROOF")
     check("subtitle: kind · location", lambda: (tile_for("2").subtitle.value, tile_for("CAM-1").subtitle.value),
-          ("Door · Roof", "Camera · Car park"))
+          ("Door · Roof · 1 device", "Camera · Car park"))
     check("stage on the right", lambda: (tile_for("1").trailing.value, tile_for("CAM-1").trailing.value),
           ("Complete", "Not started"))
     check("icon for its kind, coloured by stage",
@@ -242,7 +242,7 @@ try:
         app.on_search(FakeEvent(app.search_field))   # then Flet calls the handler
         return app.search_text, len(app.item_list.controls), app.count_text.value, page.updates > before
     check("typing 'park' -> 1 row, count updated, page updated", lambda: typed("park"), ("park", 1, "1 items", True))
-    check("clearing the box shows everything again", lambda: typed("")[:3], ("", 4, "4 items"))
+    check("clearing the box shows everything again", lambda: typed("")[:3], ("", 3, "3 items"))
 
     def chip_clicked():
         app, page = site_app()
@@ -275,6 +275,22 @@ try:
     def row_for(app, item_id):
         return next(t for t in app.item_list.controls if t.title.value.split(" - ")[0] == item_id)
 
+    def device_tiles(app):
+        """The device rows in an open door's panel (2026-12-13): ListTiles, first line = type."""
+        return [c for c in app.detail.content.controls if type(c).__name__ == "ListTile"]
+
+    def open_item(app, item_id):
+        """Click item_id open, as a user would. A device on a door has no row of its own
+        (2026-12-13): click its door's row, then the device in the door's panel."""
+        item = next(i for i in app.project.all_items() if i.item_id == item_id)
+        door = getattr(item, "door", None)
+        if door is None:
+            row_for(app, item_id).on_click(None)
+            return
+        row_for(app, door.item_id).on_click(None)
+        tile = next(t for t in device_tiles(app) if t.subtitle.value.split(" · ")[0] == item_id)
+        tile.on_click(None)
+
     def clicked_row():
         app, page = items_page()
         row_for(app, "2").on_click(None)                 # what Flet does when you click the row
@@ -285,7 +301,7 @@ try:
         app, page = items_page()
         row_for(app, "2").on_click(None)
         return [tile.selected for tile in app.item_list.controls]
-    check("only the clicked row is highlighted", highlighted, [False, True, False, False])
+    check("only the clicked row is highlighted", highlighted, [False, True, False])
 
     print("\n--- 8d: stage_step ---")
 
@@ -360,7 +376,7 @@ try:
         row_for(app, "2").on_click(None)
         app.close_detail(None)
         return app.selected, app.detail.visible, [tile.selected for tile in app.item_list.controls]
-    check("closing the panel hides it and un-highlights the row", closed, (None, False, [False] * 4))
+    check("closing the panel hides it and un-highlights the row", closed, (None, False, [False] * 3))
 
     print("\n--- 8e: added_total ---")
     check("adds the three ..._added numbers",
@@ -601,7 +617,7 @@ try:
 
     print("\n--- 8g: add_item_to_project ---")
     # ALPHA has door 1 (Hall) and door 2 (Roof). vals() is add_values()'s dict, blank by default.
-    BOXES = ("id", "type", "location", "cad_id", "door", "switch", "mount_height")
+    BOXES = ("id", "type", "label", "location", "cad_id", "door", "switch", "mount_height")
 
     def vals(**typed):
         return {key: typed.get(key, "") for key in BOXES}
@@ -806,7 +822,7 @@ try:
 
     def edit_popup(item_id):
         app, page = items_page()
-        row_for(app, item_id).on_click(None)
+        open_item(app, item_id)
         pencil(app).on_click(None)
         return app, page
 
@@ -815,7 +831,8 @@ try:
         return {key: field.value for key, field in app.edit_fields.items()}
     check("pencil -> pop-up with the door's boxes, filled in", filled_in,
           {"id": "2", "location": "Roof", "cad_id": "CAD-ROOF"})
-    check("a door's device has no Location box", lambda: list(edit_popup("RDR-2")[0].edit_fields), ["id", "type"])
+    check("a door's device has no Location box (but has a Label box)",
+          lambda: list(edit_popup("RDR-2")[0].edit_fields), ["id", "type", "label"])
 
     def saved_by_click():
         app, page = edit_popup("CAM-1")
@@ -872,7 +889,7 @@ try:
 
     def undo_from_middle():
         app, page = items_page()
-        row_for(app, "RDR-2").on_click(None)
+        open_item(app, "RDR-2")
         app.next_stage(None)
         app.next_stage(None)                                 # now at stage 2
         stage_lines(app)[5].on_click(None)                   # jump to 5
@@ -902,7 +919,7 @@ try:
     def delete_by_click(item_id):
         """Open item_id's panel, click the bin, click Delete. Returns (app, page, what the pop-up said)."""
         app, page = items_page()
-        row_for(app, item_id).on_click(None)
+        open_item(app, item_id)
         bin_button(app).on_click(None)
         said = [c.value for c in page.dialogs[-1].content.controls]
         page.dialogs[-1].actions[1].on_click(None)          # Delete
@@ -1002,6 +1019,113 @@ try:
         type_to_delete(app, page, "BETA", "BETA").on_click(None)
         return app.project.name if app.project else None
     check("deleting a DIFFERENT project keeps the open one open", other_one_deleted, "ALPHA")
+
+    print("\n--- doors and their devices (added by Claude, 2026-12-13) ---")
+    # Devices on a door have no row of their own: they're listed in their door's panel.
+
+    def labelled_app():
+        """SITE, but RDR-2 has the reader label CFS31X-152, so door 2 is named by it."""
+        app, page = make_app()
+        project = site()
+        project.doors["2"].devices[0].label = "CFS31X-152"
+        storage.save_project(project, TEMP)
+        app.open_project("SITE")
+        app.go_to(2)
+        return app, page
+
+    check("a door is named by its card reader's label",
+          lambda: row_for(labelled_app()[0], "2").title.value, "2 - CFS31X-152")
+    check("searching a door device's ID finds its door", lambda: found(text="rdr-2"), ["2"])
+    def label_searched():
+        app, page = labelled_app()
+        app.search_text = "cfs31x"
+        return [item.item_id for item in app.matching_items()]
+    check("searching a reader label finds its door", label_searched, ["2"])
+
+    def door_panel():
+        app, page = items_page()
+        row_for(app, "2").on_click(None)
+        texts = [c.value for c in app.detail.content.controls if type(c).__name__ == "Text"]
+        tile = device_tiles(app)[0]
+        return "Devices (1)" in texts, tile.title.value, tile.subtitle.value, tile.trailing.disabled
+    check("door panel lists its devices: type, then ID · stage, with an arrow", door_panel,
+          (True, "CARD READER", "RDR-2 · Not started", False))
+
+    def empty_door_panel():
+        app, page = items_page()
+        row_for(app, "1").on_click(None)
+        texts = [c.value for c in app.detail.content.controls if type(c).__name__ == "Text"]
+        return "No devices on this door." in texts, device_tiles(app)
+    check("a door with no devices says so", empty_door_panel, (True, []))
+
+    def device_opened():
+        app, page = items_page()
+        open_item(app, "RDR-2")
+        corner = app.detail.content.controls[0].controls[0]
+        return (app.selected.item_id, type(corner).__name__, corner.content,
+                [tile.selected for tile in app.item_list.controls])
+    check("clicking a device opens it; its door's row stays highlighted; corner links back",
+          device_opened, ("RDR-2", "TextButton", "Door 2 - CAD-ROOF", [False, True, False]))
+
+    def back_to_door():
+        app, page = items_page()
+        open_item(app, "RDR-2")
+        app.detail.content.controls[0].controls[0].on_click(None)
+        return app.selected.item_id
+    check("the corner link goes back to the door", back_to_door, "2")
+
+    def arrow_clicked():
+        app, page = items_page()
+        row_for(app, "2").on_click(None)
+        device_tiles(app)[0].trailing.on_click(None)
+        on_disk = storage.load_project("SITE", TEMP).doors["2"].devices[0]
+        bar = page.dialogs[-1]
+        return (app.selected.item_id, on_disk.stage, device_tiles(app)[0].subtitle.value,
+                bar.content.value, bar.action)
+    check("the arrow moves the device on, saves, stays on the door, offers Undo", arrow_clicked,
+          ("2", 1, "RDR-2 · Cable pulled", "RDR-2: Cable pulled", "Undo"))
+
+    def arrow_undone():
+        app, page = items_page()
+        row_for(app, "2").on_click(None)
+        device_tiles(app)[0].trailing.on_click(None)
+        page.dialogs[-1].on_action(None)
+        return (storage.load_project("SITE", TEMP).doors["2"].devices[0].stage,
+                device_tiles(app)[0].subtitle.value)
+    check("Undo puts the device back", arrow_undone, (0, "RDR-2 · Not started"))
+
+    def complete_arrow():
+        app, page = items_page()
+        app.project.doors["2"].devices[0].set_stage("Complete")
+        row_for(app, "2").on_click(None)
+        return device_tiles(app)[0].trailing.disabled
+    check("a complete device's arrow is greyed out", complete_arrow, True)
+
+    def back_after_delete():
+        app, page, said = delete_by_click("RDR-2")
+        return app.selected.item_id if app.selected else None, app.detail.visible, device_tiles(app)
+    check("deleting a door's device goes back to the door's panel", back_after_delete, ("2", True, []))
+
+    def label_added():
+        app, dev = added("Device", id="R1", type="CARD READER", label="CFS31X-152", door="1")
+        return dev.label, app.project.doors["1"].name
+    check("adding a reader with a label renames its door", label_added, ("CFS31X-152", "1 - CFS31X-152"))
+
+    def label_edited():
+        app, page = edit_popup("RDR-2")
+        app.edit_fields["label"].value = "X9-002"
+        page.dialogs[-1].actions[1].on_click(None)                       # Save
+        on_disk = storage.load_project("SITE", TEMP)
+        return on_disk.doors["2"].devices[0].label, on_disk.doors["2"].name, row_for(app, "2").title.value
+    check("editing a reader's label renames its door (saved, row redrawn)", label_edited,
+          ("X9-002", "2 - X9-002", "2 - X9-002"))
+
+    def device_count_subtitle():
+        app, page = items_page()
+        app.project.doors["2"].add_device(Device("REX-2", "REX"))
+        return app.item_tile(app.project.doors["2"]).subtitle.value, app.item_tile(app.project.doors["1"]).subtitle.value
+    check("row subtitle counts devices (and skips blanks)", device_count_subtitle,
+          ("Door · Roof · 2 devices", "Door · Hall"))
 
     print("\n--- finished parts (new project, navigation) ---")
 

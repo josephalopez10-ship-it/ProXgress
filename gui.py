@@ -87,6 +87,16 @@ CONTROLS THAT CHANGE AS YOU USE THEM (step 8c)
 
     That way there's ONE place (refresh_items) that redraws the list, however you got there.
 
+DOORS AND THEIR DEVICES (added by Claude, 2026-12-13, at Joseph's request)
+    Doors are named "<number> - <card reader label>", e.g. "131.2 - CFS31X-152" (see
+    Door.name in models.py; the label comes from the riser schedule's DOOR TYPE + DEVICE ID).
+    A device ON a door has no row of its own in the Items list: it lives in its door's
+    panel, which lists every device with its type and stage, plus a quick Next-stage arrow.
+    Clicking a device there opens it in the panel (stages, edit, delete, notes), with a
+    "<- Door ..." link back. Its door's row stays highlighted meanwhile.
+    Searching a device's ID, type or label finds its door. Loose devices (no door) keep
+    their own rows.
+
 CHANGING DATA FROM THE GUI (step 8d)
     Until now the GUI only SHOWED your data. The detail panel CHANGES it (stages, notes), so
     every handler that changes something follows the same four steps:
@@ -216,7 +226,7 @@ import flet as ft
 from proxgress import importer, reports, storage, theme, ui
 from proxgress.models import Camera, Device, Door, Project
 
-FILTERS = {"All": "All", "Door": "Doors", "Device": "Devices", "Camera": "Cameras",
+FILTERS = {"All": "All", "Door": "Doors", "Device": "Loose devices", "Camera": "Cameras",
            "Not complete": "Not complete"}         # filter key -> the chip's label
 KIND_ICONS = {"Door": ft.Icons.DOOR_FRONT_DOOR, "Device": ft.Icons.SENSORS, "Camera": ft.Icons.VIDEOCAM}
 SHOW_LIMIT = 200    # the most rows the Items page draws at once (a big job has thousands)
@@ -625,11 +635,18 @@ class ProXgressApp:
         """
         result = []
         for item in self.project.all_items():
+            # (2026-12-13) A device on a door is shown inside its door's panel, not as a row.
+            if isinstance(item, Device) and item.door is not None:
+                continue
             if self.filter in ("Door", "Device", "Camera") and self.filter != ui.item_kind(item):
                 continue
             if self.filter == "Not complete" and item.is_complete():
                 continue
-            if not item.matches(self.search_text):
+            # (2026-12-13) A door also matches when one of its devices does, so searching a
+            # reader's ID or label finds the door it's on.
+            found = item.matches(self.search_text) or (
+                isinstance(item, Door) and any(d.matches(self.search_text) for d in item.devices))
+            if not found:
                 continue
             result.append(item)
         return result
@@ -655,14 +672,23 @@ class ProXgressApp:
                        ("is" asks "the very same object?", which is what you want here)
         """
         kind = ui.item_kind(item)              # worked out once, used twice below
+        # (2026-12-13) The second line skips a blank location (no dangling "Door ·"), and a
+        # door says how many devices it has, since they no longer have rows of their own.
+        parts = [kind, item.location]
+        if isinstance(item, Door) and item.devices:
+            count = len(item.devices)
+            parts.append(f"{count} device{'s' if count > 1 else ''}")
+        # Highlighted when it's open, or when one of ITS devices is open in the panel.
+        open_here = item is self.selected or (
+            isinstance(self.selected, Device) and self.selected.door is item)
         # A ListTile is a ready-made row: icon on the left, two lines of text, something on the right.
         return ft.ListTile(
             leading=ft.Icon(KIND_ICONS[kind], color=self.stage_color(item)),
             title=ft.Text(item.name, weight=ft.FontWeight.BOLD),
-            subtitle=ft.Text(f"{kind} · {item.location}"),
+            subtitle=ft.Text(" · ".join(part for part in parts if part)),
             trailing=ft.Text(item.stage_name()),
             on_click=lambda e: self.select_item(item),
-            selected=item is self.selected
+            selected=open_here
         )
 
     def on_search(self, e):
@@ -704,7 +730,9 @@ class ProXgressApp:
         # The lines details() gives (Location, CAD ID, Device type, Door, Switch...), minus the
         # three the panel already shows in its own way.
         info = [ft.Text(line, size=13) for line in item.details()
-                if not line.startswith(("ID:", "Type:", "Stage:"))]
+                if not line.startswith(("ID:", "Type:", "Stage:", "Devices:", "Door:"))]
+        # (2026-12-13) "Devices:" is shown as a proper list below, and a door device's
+        # "Door:" is the link in the top-left corner instead.
 
         # One stage_step per stage, top to bottom. enumerate gives each stage's index (0, 1, 2...).
         # Step 8i: each one sits in a clickable Container (ink = the ripple when it's tapped).
@@ -734,10 +762,25 @@ class ProXgressApp:
         self.note_field = ft.TextField(hint_text="Add a note", dense=True, expand=True,
                                        on_submit=self.add_note)
 
+        # (2026-12-13) Top-left: the kind, or for a device on a door, a link back to the door.
+        if isinstance(item, Device) and item.door is not None:
+            corner = ft.TextButton(f"Door {item.door.name}", icon=ft.Icons.ARROW_BACK,
+                                   tooltip="Back to the door",
+                                   on_click=lambda e, door=item.door: self.select_item(door))
+        else:
+            corner = ft.Text(kind.upper(), size=12, weight=ft.FontWeight.BOLD)
+        # (2026-12-13) A door lists its devices: type, ID/label, stage, and a Next-stage arrow.
+        devices = []
+        if isinstance(item, Door):
+            devices = [ft.Divider(), ft.Text(f"Devices ({len(item.devices)})", weight=ft.FontWeight.BOLD)]
+            devices += [self.device_tile(device) for device in item.devices]
+            if not item.devices:
+                devices.append(ft.Text("No devices on this door.", italic=True, size=14))
+
         self.detail.content = ft.Column([
-            # The kind on the left, a close (X) button on the right.
-            # The kind on the left; Edit (step 8h) and close (X) buttons on the right.
-            ft.Row([ft.Text(kind.upper(), size=12, weight=ft.FontWeight.BOLD),
+            # The kind (or the link back to the door) on the left; Edit (step 8h), Delete
+            # (step 8i) and close (X) buttons on the right.
+            ft.Row([corner,
                     ft.Row([ft.IconButton(ft.Icons.EDIT, tooltip="Edit", on_click=self.edit_dialog),
                             ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip="Delete",
                                           on_click=self.delete_item_dialog),          # step 8i
@@ -746,6 +789,7 @@ class ProXgressApp:
                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
             ft.Text(item.name, size=20, weight=ft.FontWeight.BOLD),
             *info,
+            *devices,                          # (2026-12-13) near the top, so they're seen first
             ft.Divider(),                      # a thin horizontal line
             *steps,
             self.next_button,
@@ -757,6 +801,35 @@ class ProXgressApp:
                     ft.IconButton(ft.Icons.SEND, tooltip="Add note", on_click=self.add_note)]),
         ], spacing=8, scroll=ft.ScrollMode.AUTO)   # the panel scrolls on its own if it's long
         self.detail.visible = True
+
+    def device_tile(self, device):
+        """(2026-12-13) One device in its door's panel. Click it to open the device; the
+        arrow moves it on one stage without leaving the door."""
+        extra = [device.item_id, device.label, device.stage_name()]
+        if device.is_complete():
+            arrow_tip = "Complete"
+        else:
+            arrow_tip = f"Next stage: {device.STAGES[device.stage + 1]}"
+        return ft.ListTile(
+            dense=True, content_padding=ft.Padding.only(left=4),
+            leading=ft.Icon(KIND_ICONS["Device"], color=self.stage_color(device)),
+            title=ft.Text(device.device_type or device.item_id, weight=ft.FontWeight.BOLD),
+            subtitle=ft.Text(" · ".join(part for part in extra if part)),
+            trailing=ft.IconButton(ft.Icons.ARROW_FORWARD, tooltip=arrow_tip, disabled=device.is_complete(),
+                                   on_click=lambda e: self.advance_device(device)),
+            on_click=lambda e: self.select_item(device),
+        )
+
+    def advance_device(self, device):
+        """(2026-12-13) The arrow on a device in its door's panel: one stage on, with Undo."""
+        if device.is_complete():
+            return
+        old = device.stage
+        device.advance()
+        self.save()
+        self.show_detail()
+        self.refresh_items()
+        self.offer_undo(f"{device.name}: {device.stage_name()}", device, old)
 
     def add_note(self, e):
         """Add what's typed in the note box to the open item, save, and redraw the panel."""
@@ -1042,12 +1115,13 @@ class ProXgressApp:
     # ---------- Add an item (step 8g) ----------
     # Each box: (key in add_values, label). The label of "id" changes with the kind.
     ADD_BOXES = [("id", "Door number"), ("type", "Type (e.g. CARD READER, DOME)"),
+                 ("label", "Label (e.g. CFS31X-152)"),
                  ("door", "Door number (blank = loose)"), ("location", "Location"),
                  ("cad_id", "CAD ID (optional)"), ("switch", "Switch"), ("mount_height", "Mounting height")]
     # Which boxes each kind shows. Device "location" is only for a LOOSE device: door_changed
     # hides it while a door number is typed (a door device's location is its door's).
     KIND_BOXES = {"Door": ["id", "location", "cad_id"],
-                  "Device": ["id", "type", "door", "location"],
+                  "Device": ["id", "type", "label", "door", "location"],
                   "Camera": ["id", "type", "location", "switch", "mount_height"]}
     ID_LABELS = {"Door": "Door number", "Device": "Device ID", "Camera": "Camera ID"}
 
@@ -1148,7 +1222,7 @@ class ProXgressApp:
                 raise ValueError("Device ID can't be empty")
             if values["id"] in self.device_ids():
                 raise ValueError(f"device {values['id']} already exists")
-            device = Device(values["id"], values["type"])
+            device = Device(values["id"], values["type"], values["label"])
             if values["door"]:
                 if values["door"] not in self.project.doors:
                     raise ValueError(f"no door {values['door']}")
@@ -1185,8 +1259,8 @@ class ProXgressApp:
         """Which of ADD_BOXES this item can change (see EDITING AN ITEM at the top)."""
         kind = ui.item_kind(item)
         if kind == "Device" and item.door is not None:       # on a door: no Location box
-            return ["id", "type"]
-        return self.KIND_BOXES[kind] if kind != "Device" else ["id", "type", "location"]
+            return ["id", "type", "label"]
+        return self.KIND_BOXES[kind] if kind != "Device" else ["id", "type", "label", "location"]
 
     def current_values(self, item):
         """What the item has now, as an edit_values()-style dict, to fill the boxes in with."""
@@ -1194,6 +1268,7 @@ class ProXgressApp:
                 "type": getattr(item, "device_type", None) or getattr(item, "camera_type", ""),
                 "location": item.location,
                 "cad_id": getattr(item, "cad_id", ""),
+                "label": getattr(item, "label", ""),
                 "door": "",
                 "switch": getattr(item, "switch", ""),
                 "mount_height": getattr(item, "mount_height", "")}
@@ -1278,6 +1353,7 @@ class ProXgressApp:
             item.mount_height = values["mount_height"]
         else:
             item.device_type = values["type"]
+            item.label = values["label"]           # (2026-12-13)
             if item.door is None:
                 item.location = values["location"]
 
@@ -1389,10 +1465,14 @@ class ProXgressApp:
         Why step 1 first? After step 5, self.selected is None: there's no item left to ask.
         """
         name = self.selected.name
+        door = getattr(self.selected, "door", None)    # (2026-12-13) a door device: go back to its door
         self.delete_item_from_project(self.selected)
         self.save()
         self.page.pop_dialog()
-        self.close_detail(None)
+        if door is not None:
+            self.select_item(door)
+        else:
+            self.close_detail(None)
         self.page.show_dialog(ft.SnackBar(ft.Text(f"Deleted {name}.")))
 
     def delete_project_dialog(self, name):

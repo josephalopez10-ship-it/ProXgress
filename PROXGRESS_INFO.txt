@@ -79,11 +79,17 @@ InstallItem (base class)
 
 Door(InstallItem)
   door_number (the key), location, cad_id, devices
-  Displayed as "<door number> - <CAD ID>" when a CAD ID is set.
+  Displayed as "<door number> - <reader label>", e.g. "131.2 - CFS31X-152"
+  (added 2026-12-13, at Joseph's request). reader_label() gives the label of
+  the door's CARD READER device, else of its first labelled device. A door
+  with no labelled devices shows "<door number> - <CAD ID>", or just the
+  number. Search by door still matches number, location and CAD ID.
   add_device(device) links the device to the door.
 
 Device(InstallItem)
-  device_id, device_type, door (link to its Door, or none)
+  device_id, device_type, label, door (link to its Door, or none)
+  label (2026-12-13): the reader label, DOOR TYPE-DEVICE ID from the riser
+  schedule, e.g. CFS31X-152. Blank for most devices; saved only when set.
   location and door_number are @property values:
     "A door device's location is its door; a loose device has its own."
   Setting location on a door device raises ValueError.
@@ -152,7 +158,7 @@ side-by-side tables, so tables are used.
   - The import is previewed on a COPY of the project first, then you type
     "yes" to apply it.
   - Three systems are read:
-      ACCESS CONTROL  door, device type, device ID
+      ACCESS CONTROL  door, device type, door type, device ID
       ALARM           board, door, device type, device ID
       VIDEO           switch, camera type, camera ID, mounting height
   - IDs collide across systems, so items are keyed as:
@@ -161,6 +167,12 @@ side-by-side tables, so tables are used.
   - Alarm rows with no door (N/A) import as loose devices with a blank
     location (the schedule's location columns are only the panel room).
   - Duplicates are skipped; re-importing the same pages adds nothing.
+  - READER LABELS (2026-12-13): an ACCESS CONTROL row's DOOR TYPE and DEVICE
+    ID make the device's label, "<DOOR TYPE>-<DEVICE ID>" (e.g. CFS31X-152);
+    the door is then named by it. A re-import fills in labels on devices
+    that don't have one yet (the report says "Reader labels filled in: N")
+    and never overwrites one. Projects imported before 2026-12-13 have no
+    labels: re-import the schedule pages once to add them.
   - A report prints at the end: doors / devices / cameras added, added without
     a door, duplicates, skipped rows.
   - Door CAD IDs only appear as tags on the floor plans (no table links them
@@ -176,7 +188,7 @@ side-by-side tables, so tables are used.
     importer only skips duplicates; it does not check building codes or
     other fields.
 
-Functions: clean, parse_row, device_item_id, import_rows, read_pdf_rows,
+Functions: clean, parse_row, device_item_id, device_label, import_rows, read_pdf_rows,
 parse_page_range, format_report.
 
 Reference run on a real drawing set (18 schedule pages): ~2,290 rows read in
@@ -220,13 +232,23 @@ Structure: a ProXgressApp class with a NavigationRail:
              button on each card (type the name to confirm the delete)
   Dashboard  a progress card per kind + stage breakdown bars; Import PDF and
              Export CSV buttons (Export greyed out when there are no items)
-  Items      search box, filter chips (all/doors/devices/cameras),
-             list capped at 200 rows, click a row to open the detail panel;
-             Add item button
+  Items      search box, filter chips (all/doors/loose devices/cameras/
+             not complete), list capped at 200 rows, click a row to open
+             the detail panel; Add item button.
+             Devices on a door have NO row of their own (2026-12-13): the
+             door's row says "N devices", and searching a device's ID or a
+             reader label finds its door. Loose devices keep their rows.
   Detail     item info, stage list (click a stage to jump to it, with
              Undo in the message), Next stage / Back one stage, notes,
              Edit (pencil) and Delete (bin, asks first) buttons; saves
-             after every change
+             after every change.
+             A door's panel lists its devices under its info (2026-12-13):
+             type, ID · label · stage, and an arrow that moves the device on
+             one stage (with Undo) without leaving the door. Click a device
+             to open it in the panel (same stage list, Edit, Delete); its
+             door's row stays highlighted and the top-left corner becomes a
+             "<- Door ..." link back. Deleting a door's device goes back to
+             the door's panel.
   Import     pop-up: file (Browse... or paste a path) + schedule pages ->
              Read PDF -> preview report on a COPY -> "Import N items" -> saves.
              The PDF is read in a separate thread (asyncio.to_thread) so the
@@ -252,7 +274,7 @@ Structure: a ProXgressApp class with a NavigationRail:
   Edit item  pop-up from the panel's pencil: the item's boxes, filled in.
              A blank box means "make it blank" (a blank ID is refused).
              Door: number, location, CAD ID. Camera: ID, type, location,
-             switch, height. Device: ID, type, + location if loose (a door
+             switch, height. Device: ID, type, label, + location if loose (a door
              device's location is its door's; moving a device to another
              door isn't possible yet). The rename (the only step that can
              fail) runs FIRST, so a refused edit changes nothing.
@@ -286,6 +308,11 @@ GUI build steps:
   file chooser. It found the Add/Edit/Import pop-ups were far too tall
   (fixed by Claude: no scrolling Column inside them; scrollable=True on the
   pop-up instead, so they still scroll on a small screen).
+  Doors and their devices (2026-12-13, built by Claude at Joseph's request,
+  between 8i and 8j): doors named by reader label, door devices listed in
+  the door's panel instead of the Items list (see Items and Detail above).
+  Real-window test rerun the same day: 27 steps, no errors; the device list
+  was moved above the stage list so it's seen without scrolling.
   Then the GUI does everything the terminal app does. NOT part of
   "finished": the web version, import row checking, bulk stage updates,
   and the two model fixes in section 14.
@@ -297,17 +324,17 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-12 (step 8i finished):
+Status on 2026-12-13 (doors and their devices finished):
   check_models.py    65 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
   check_menu.py      61 pass
-  check_import.py    53 pass   (uses a made-up PDF, never real drawings)
+  check_import.py    59 pass   (uses a made-up PDF, never real drawings)
   check_reports.py   46 pass
   check_loose.py     35 pass
   check_cad.py       34 pass
-  check_gui.py       136 pass  (no window opens)
-  Total: 482 pass, 0 fail.
+  check_gui.py       150 pass  (no window opens)
+  Total: 502 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -343,6 +370,16 @@ Status on 2026-12-12 (step 8i finished):
             jump_to_stage, delete_item_from_project and confirm_delete_item;
             at his request Claude wrote the project-delete part
             (remove_project and the bin button in project_tile).
+2026-12-13  Doors and their devices, built by Claude at Joseph's request:
+            reader labels (Device.label, Door.reader_label, importer
+            device_label + filling labels on re-import), doors named
+            "<number> - <reader label>", door devices listed in the door's
+            panel (see, advance, open, edit, delete) instead of their own
+            rows. Claude changed some of Joseph's functions to fit:
+            matching_items, item_tile, confirm_delete_item,
+            add_item_to_project, edit_item_in_project (label box).
+            20 new checks (6 import, 14 GUI); existing checks updated for
+            door devices no longer being rows. All 502 checks pass.
 
 
 -------------------------------------------------------------------------------
@@ -385,10 +422,11 @@ Drawings and job data describe client security systems.
     the item in memory and is saved with the next change. Fix: rename
     first, as gui.py's edit_item_in_project does.
   - Moving a device to a different door (GUI and terminal).
-  - Small display tidy-ups seen in the real window (Joseph's code):
-    an item with no location shows "Door ·" with a dangling dot (item_tile,
-    8c; imported doors never have a location), and a loose device's panel
-    shows an empty "Door:" line (Device.details in models.py).
+  - Small display tidy-up (Joseph's code): a loose device's details()
+    includes an empty "Door:" line (Device.details in models.py). The GUI
+    panel now hides "Door:" lines, but the terminal app still shows it.
+    (The "Door ·" dangling dot in item_tile was fixed by Claude on
+    2026-12-13.)
   - Still untried: the Browse button's file chooser (zenity) with a mouse.
   - Import should check rows and flag odd ones (see section 7).
   - Show full device/camera names from the legend sheet (optional).

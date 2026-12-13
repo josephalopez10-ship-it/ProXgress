@@ -38,6 +38,13 @@ ITEM IDs
         ALARM           -> "LNL-1100-1/017"       (board, then the point on that board)
         VIDEO           -> "0017"                 (camera IDs are already unique)
 
+READER LABELS (added by Claude, 2026-12-13)
+    An ACCESS CONTROL row also has a DOOR TYPE (cell 7), e.g. "CFS31X". With the device ID
+    it makes the device's label: "CFS31X" + "152" -> "CFS31X-152". A door is named after
+    its card reader's label (see models.py, Door.name): "131.2 - CFS31X-152".
+    Re-importing a drawing fills in labels on readers that were imported before labels
+    existed (counted in report["labels_added"]); a label that's already set is left alone.
+
 WHAT GETS SKIPPED (and reported, never silently lost)
     - rows already in the project (duplicates): so importing the same PDF twice is safe
     - devices with no door ("N/A"): power fail, tamper switches, duress buttons...
@@ -53,7 +60,7 @@ from proxgress.models import Camera, Device, Door
 
 # Where each field lives in a row, per system. Indexes count from 0.
 COLUMNS = {
-    "ACCESS CONTROL": {"door": 5, "device_type": 6, "device_id": 8},
+    "ACCESS CONTROL": {"door": 5, "device_type": 6, "door_type": 7, "device_id": 8},
     "ALARM": {"board": 5, "door": 6, "device_type": 7, "device_id": 9},
     "VIDEO": {"switch": 5, "camera_type": 6, "camera_id": 7, "mount_height": 11},
 }
@@ -104,6 +111,14 @@ def parse_row(row):
                                                   #       "device_type": "CARD READER", "device_id": "017"}
 
 
+def device_label(fields):
+    """An ACCESS CONTROL device's label: f"{door_type}-{device_id}", e.g. "CFS31X-152".
+    "" for other systems, or when the row has no door type."""
+    if fields["system"] != "ACCESS CONTROL" or not fields.get("door_type"):
+        return ""
+    return f"{fields['door_type']}-{fields['device_id']}"
+
+
 def device_item_id(fields):
     """Build the item ID for a device from parse_row's dict (see ITEM IDs at the top).
         ACCESS CONTROL -> f"AC-{device_id}"
@@ -142,11 +157,13 @@ def import_rows(project, rows):
     """
     # The scoreboard: counts (numbers) and lists of what was skipped. Filled in as we go.
     report = {"doors_added": 0, "devices_added": 0, "cameras_added": 0,
-              "duplicates": [], "not_on_a_door": [], "ignored": 0}
+              "duplicates": [], "not_on_a_door": [], "ignored": 0, "labels_added": 0}
 
     # Every ID already in the project, in a SET (a list with no repeats, and instant "in" checks).
     # Think of it as a guest list: before letting an item in, check it isn't already on the list.
     seen = {item.item_id for item in project.all_items()}
+    # Devices already in the project, by ID: a re-import can fill in their missing labels.
+    devices_before = {item.item_id: item for item in project.all_items() if isinstance(item, Device)}
 
     for row in rows:                              # one row = one device or camera
         fields = parse_row(row)                   # the cells we need, as a dict (or None)
@@ -168,13 +185,18 @@ def import_rows(project, rows):
 
         # ---- devices (ACCESS CONTROL or ALARM); only rows that aren't VIDEO get here ----
         item_id = device_item_id(fields)          # e.g. "AC-017" or "LNL-1100-1/004"
+        label = device_label(fields)              # e.g. "CFS31X-152" ("" if none)
         if item_id in seen:                       # already imported (or a repeated row)
             report["duplicates"].append(item_id)
+            earlier = devices_before.get(item_id)
+            if earlier is not None and label and not earlier.label:
+                earlier.label = label             # imported before labels existed: fill it in
+                report["labels_added"] += 1
             continue
         door_number = fields["door"]
         if door_number in ("N/A", ""):            # no door: no home for it yet (a door device's
             report["not_on_a_door"].append(f"{item_id} {fields['device_type']}")  # location IS its door)
-            project.add_device(Device(item_id, fields["device_type"]))
+            project.add_device(Device(item_id, fields["device_type"], label))
             seen.add(item_id)
             report["devices_added"] += 1
             continue
@@ -184,7 +206,7 @@ def import_rows(project, rows):
             report["doors_added"] += 1
         # The door exists now (old or brand new): put the device on it. add_device also
         # links the device to its door, so its location and door_number work.
-        project.doors[door_number].add_device(Device(item_id, fields["device_type"]))
+        project.doors[door_number].add_device(Device(item_id, fields["device_type"], label))
         seen.add(item_id)                         # on the guest list, so a repeat gets caught
         report["devices_added"] += 1
     return report                                 # after ALL rows: hand back the scoreboard
@@ -281,6 +303,8 @@ def format_report(report):
         f"Duplicates skipped: {len(report['duplicates'])}",           # these two are LISTS,
         f"Added without a door: {len(report['not_on_a_door'])}"      # so len() counts them
     ]
+    if report.get("labels_added"):                 # only when a re-import filled some in
+        lines.append(f"Reader labels filled in: {report['labels_added']}")
     for entry in report["not_on_a_door"]:          # then list each skipped device by name,
         lines.append(f"  {entry}")                # indented so it sits under its heading
 

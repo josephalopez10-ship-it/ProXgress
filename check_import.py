@@ -67,7 +67,8 @@ check("already clean", lambda: importer.clean("CARD READER"), "CARD READER")
 
 print("\n--- parse_row ---")
 check("access control row", lambda: importer.parse_row(AC_READER),
-      {"system": "ACCESS CONTROL", "door": "D101", "device_type": "CARD READER", "device_id": "017"})
+      {"system": "ACCESS CONTROL", "door": "D101", "device_type": "CARD READER", "door_type": "X1",
+       "device_id": "017"})
 check("alarm row", lambda: importer.parse_row(AL_CONTACT),
       {"system": "ALARM", "board": "LNL-1100-1", "door": "D101", "device_type": "DOOR CONTACT",
        "device_id": "004"})
@@ -136,7 +137,37 @@ check("step 6: a repeated loose row is a duplicate", loose_repeat,
       (1, ["LNL-1100-1/050"], ["LNL-1100-1/050"]))
 check("empty list -> empty report", lambda: imported(rows=[])[1],
       {"doors_added": 0, "devices_added": 0, "cameras_added": 0, "duplicates": [],
-       "not_on_a_door": [], "ignored": 0})
+       "not_on_a_door": [], "ignored": 0, "labels_added": 0})
+
+print("\n--- reader labels (DOOR TYPE + DEVICE ID; added 2026-12-13) ---")
+check("an access control device gets door type + ID as its label",
+      lambda: [(d.item_id, d.label) for d in imported()[0].doors["D101"].devices],
+      [("AC-017", "X1-017"), ("AC-018", "X2-018"), ("LNL-1100-1/004", ""), ("LNL-1200-1/004", "")])
+check("the door is named after its CARD READER's label (not the iris reader's)",
+      lambda: imported()[0].doors["D101"].name, "D101 - X1-017")
+check("a door with no access control devices keeps its plain number",
+      lambda: imported()[0].doors["G1"].name, "G1")
+check("a loose access control device has a label too",
+      lambda: imported()[0].devices["AC-019"].label, "X3-019")
+
+def relabelled():
+    """A project imported BEFORE labels existed (labels wiped), then the same rows again."""
+    project, first = imported()
+    for item in project.all_items():
+        if hasattr(item, "label"):
+            item.label = ""
+    report = importer.import_rows(project, ALL_ROWS)
+    return (report["labels_added"], report["devices_added"], project.doors["D101"].name,
+            importer.format_report(report)[5])
+check("re-import fills in missing labels (adds nothing else) and says so", relabelled,
+      (3, 0, "D101 - X1-017", "Reader labels filled in: 3"))
+
+def label_kept():
+    project, first = imported()
+    project.doors["D101"].devices[0].label = "MY-LABEL"
+    report = importer.import_rows(project, ALL_ROWS)
+    return report["labels_added"], project.doors["D101"].name
+check("a label that's already set is left alone", label_kept, (0, "D101 - MY-LABEL"))
 
 print("\n--- read_pdf_rows (made-up test PDF) ---")
 with tempfile.TemporaryDirectory() as tmp:
