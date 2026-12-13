@@ -309,7 +309,9 @@ try:
         app, page = items_page()
         row_for(app, "2").on_click(None)
         step_icons = (ft.Icons.CHECK_CIRCLE, ft.Icons.ADJUST, ft.Icons.RADIO_BUTTON_UNCHECKED)
-        return sum(1 for c in app.detail.content.controls
+        # Since step 8i each stage line is wrapped in a clickable Container: look inside it.
+        lines = [c.content if type(c).__name__ == "Container" else c for c in app.detail.content.controls]
+        return sum(1 for c in lines
                    if type(c).__name__ == "Row" and getattr(c.controls[0], "icon", None) in step_icons)
     check("the panel shows one step per door stage", steps_in_panel, 8)
 
@@ -834,6 +836,172 @@ try:
         return len(page.dialogs), app.edit_message.value, sorted(storage.load_project("SITE", TEMP).doors)
     check("a problem: red message, pop-up stays open, nothing saved", refused_by_click,
           (1, "door 1 already exists", ["1", "2"]))
+
+    print("\n--- 8i: jump_to_stage (click a line of the stage list) ---")
+
+    def stage_lines(app):
+        """The clickable stage lines in the open panel."""
+        return [c for c in app.detail.content.controls if type(c).__name__ == "Container"]
+
+    def jumped(item_id, index):
+        app, page = items_page()
+        row_for(app, item_id).on_click(None)
+        before = page.updates
+        stage_lines(app)[index].on_click(None)              # click that line
+        return app, page, before
+
+    def jump_forward():
+        app, page, before = jumped("2", 4)                   # door 2: Not started -> Terminated
+        on_disk = storage.load_project("SITE", TEMP).doors["2"]
+        return (app.selected.stage, on_disk.stage, row_for(app, "2").trailing.value,
+                app.next_button.content, page.updates > before)
+    check("click 'Terminated': stage 4, saved, row and Next button updated", jump_forward,
+          (4, 4, "Terminated", "Next stage: Programmed", True))
+
+    def undo_offered():
+        app, page, before = jumped("2", 4)
+        bar = page.dialogs[-1]
+        return type(bar).__name__, bar.content.value, bar.action
+    check("says what happened, with Undo", undo_offered, ("SnackBar", "2 - CAD-ROOF: Terminated", "Undo"))
+
+    def undone():
+        app, page, before = jumped("CAM-1", 3)
+        page.dialogs[-1].on_action(None)                     # click Undo
+        return app.selected.stage, storage.load_project("SITE", TEMP).cameras["CAM-1"].stage
+    check("Undo puts it back where it was (and saves that)", undone, (0, 0))
+
+    def undo_from_middle():
+        app, page = items_page()
+        row_for(app, "RDR-2").on_click(None)
+        app.next_stage(None)
+        app.next_stage(None)                                 # now at stage 2
+        stage_lines(app)[5].on_click(None)                   # jump to 5
+        page.dialogs[-1].on_action(None)                     # Undo
+        return app.selected.stage
+    check("Undo goes back to the stage it was AT (2), not to the start", undo_from_middle, 2)
+
+    def same_stage():
+        app, page = items_page()
+        row_for(app, "1").on_click(None)                     # door 1 is Complete (stage 7)
+        saved_before = storage.project_path("SITE", TEMP).stat().st_mtime_ns
+        stage_lines(app)[7].on_click(None)                   # click the stage it's already at
+        saved_after = storage.project_path("SITE", TEMP).stat().st_mtime_ns
+        return app.selected.stage, page.dialogs, saved_after == saved_before
+    check("clicking the stage it's already at does nothing (no save, no message)", same_stage, (7, [], True))
+
+    def jump_back():
+        app, page, before = jumped("1", 1)                   # door 1: Complete -> Rough-in
+        return app.selected.stage, app.selected.is_complete(), app.next_button.disabled
+    check("jumping backwards works too (Complete -> Rough-in)", jump_back, (1, False, False))
+
+    print("\n--- 8i: deleting an item ---")
+
+    def bin_button(app):
+        return app.detail.content.controls[0].controls[1].controls[1]
+
+    def delete_by_click(item_id):
+        """Open item_id's panel, click the bin, click Delete. Returns (app, page, what the pop-up said)."""
+        app, page = items_page()
+        row_for(app, item_id).on_click(None)
+        bin_button(app).on_click(None)
+        said = [c.value for c in page.dialogs[-1].content.controls]
+        page.dialogs[-1].actions[1].on_click(None)          # Delete
+        return app, page, said
+
+    def ids(project):
+        return sorted(item.item_id for item in project.all_items())
+
+    def asks_first():
+        app, page = items_page()
+        row_for(app, "2").on_click(None)
+        bin_button(app).on_click(None)
+        said = [c.value for c in page.dialogs[-1].content.controls]
+        page.dialogs[-1].actions[0].on_click(None)          # Cancel
+        return said, len(page.dialogs), ids(storage.load_project("SITE", TEMP))
+    check("bin -> asks first (and says the door's device goes too); Cancel keeps it", asks_first,
+          (["Delete door 2 - CAD-ROOF?", "Its 1 device will be deleted with it.", "This can't be undone."],
+           0, ["1", "2", "CAM-1", "RDR-2"]))
+
+    def deleted_door():
+        app, page, said = delete_by_click("2")
+        return (ids(storage.load_project("SITE", TEMP)), app.selected, app.detail.visible,
+                [tile.title.value for tile in app.item_list.controls], page.dialogs[-1].content.value)
+    check("door: gone with its device, saved, panel closed, list redrawn, message", deleted_door,
+          (["1", "CAM-1"], None, False, ["1", "CAM-1"], "Deleted 2 - CAD-ROOF."))
+
+    def deleted_door_device():
+        app, page, said = delete_by_click("RDR-2")
+        on_disk = storage.load_project("SITE", TEMP)
+        return ids(on_disk), [d.item_id for d in on_disk.doors["2"].devices]
+    check("device on a door: only the device goes, the door stays", deleted_door_device,
+          (["1", "2", "CAM-1"], []))
+
+    check("camera", lambda: ids(storage.load_project("SITE", TEMP)) if delete_by_click("CAM-1") else None,
+          ["1", "2", "RDR-2"])
+
+    def deleted_loose():
+        app, page = items_page()
+        loose = Device("DB-1", "DURESS BUTTON")
+        loose.location = "Front desk"
+        app.project.add_device(loose)
+        app.save()
+        app.refresh_items()
+        row_for(app, "DB-1").on_click(None)
+        bin_button(app).on_click(None)
+        page.dialogs[-1].actions[1].on_click(None)
+        return sorted(storage.load_project("SITE", TEMP).devices), ids(app.project)
+    check("loose device", deleted_loose, ([], ["1", "2", "CAM-1", "RDR-2"]))
+
+    print("\n--- 8i: deleting a project ---")
+
+    def project_bin(app, name):
+        tiles = shown(app)[1:]                               # [0] is the header
+        tile = next(t for t in tiles if t.content.title.value == name)
+        return tile.content.trailing
+
+    check("each project tile has a delete button", lambda: project_bin(make_app()[0], "BETA").icon,
+          ft.Icons.DELETE_OUTLINE)
+
+    def type_to_delete(app, page, name, typed):
+        project_bin(app, name).on_click(None)
+        app.confirm_field.value = typed
+        app.confirm_field.on_change(None)
+        return page.dialogs[-1].actions[1]                   # the Delete button
+
+    def needs_name():
+        app, page = make_app()
+        wrong = type_to_delete(app, page, "BETA", "beta").disabled
+        app.confirm_field.value = "BETA"
+        app.confirm_field.on_change(None)
+        return wrong, page.dialogs[-1].actions[1].disabled
+    check("Delete stays grey until the exact name is typed", needs_name, (True, False))
+
+    def project_deleted():
+        app, page = make_app()
+        type_to_delete(app, page, "BETA", "BETA").on_click(None)
+        tiles = [t.content.title.value for t in shown(app)[1:]]
+        return (storage.list_projects(TEMP), tiles, [type(d).__name__ for d in page.dialogs],
+                page.dialogs[-1].content.value)
+    check("deleted: file gone, tile gone, pop-up closed, message", project_deleted,
+          (["ALPHA"], ["ALPHA"], ["SnackBar"], "Deleted project BETA."))
+
+    def open_one_deleted():
+        app, page = make_app()
+        app.open_project("ALPHA")
+        app.go_to(0)
+        type_to_delete(app, page, "ALPHA", "ALPHA").on_click(None)
+        app.go_to(1)                                         # Dashboard
+        return app.project, app.selected, shown(app)[1].value
+    check("deleting the OPEN project forgets it (Dashboard asks you to open one)", open_one_deleted,
+          (None, None, "Open a project first."))
+
+    def other_one_deleted():
+        app, page = make_app()
+        app.open_project("ALPHA")
+        app.go_to(0)
+        type_to_delete(app, page, "BETA", "BETA").on_click(None)
+        return app.project.name if app.project else None
+    check("deleting a DIFFERENT project keeps the open one open", other_one_deleted, "ALPHA")
 
     print("\n--- finished parts (new project, navigation) ---")
 

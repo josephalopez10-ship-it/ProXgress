@@ -38,8 +38,10 @@ STEP 8d (done): the detail panel: on_click in item_tile, stage_step, next_stage,
 STEP 8e (done): import from a drawing PDF: added_total, preview_import, apply_import.
 STEP 8f (done): export to a CSV file: export_file_name, save_export.
 STEP 8g (done): add an item: add_item_to_project, save_new_item.
-STEP 8h: edit an item. You write edit_item_in_project and save_edit
-    (see EDITING AN ITEM below, and the "Edit an item" section at the end).
+STEP 8h (done): edit an item: edit_item_in_project, save_edit.
+STEP 8i: set a stage directly, delete an item, delete a project. You write
+    jump_to_stage, delete_item_from_project, confirm_delete_item and remove_project, and
+    add a delete button to project_tile (see STAGES, DELETING below, and the last section).
     Checks: python check_gui.py    (no window opens; it uses a fake page)
     Run the real app: python gui.py
 
@@ -186,6 +188,25 @@ EDITING AN ITEM (step 8h)
       has been touched yet. The rest (location, type...) are plain assignments that can't
       fail, so they come after.
       (main.py's edit_item changes the location first, then renames. Spot the bug?)
+
+SETTING A STAGE DIRECTLY (step 8i)
+    Each line of the panel's stage list can be clicked: jump_to_stage(index) moves the
+    item straight to that stage (the terminal's "6 Set stage").
+
+    NEW IDEA: Undo instead of "are you sure?". A tap on the wrong line is easy on a phone,
+    and easy to fix. So there's no question first; the message at the bottom says what
+    happened and has an Undo button. To undo, you need what it was BEFORE, so jump_to_stage
+    remembers the old stage in a variable before changing it, and hands it to offer_undo.
+
+DELETING (step 8i)
+    Deleting can't be undone, so it DOES ask first, in a pop-up:
+        item:     panel's bin button -> "Delete door 2? Its 1 device goes with it." -> [Delete]
+        project:  bin button on its tile -> type the project's name -> [Delete]
+                  (a whole job deserves more than one click; the button stays grey until
+                  the name is typed exactly)
+    After deleting a project, if it was the OPEN one, the app must forget it: otherwise the
+    Dashboard and Items pages would still show a project whose file is gone, and the next
+    change would save it all back again.
 """
 
 import asyncio
@@ -344,6 +365,12 @@ class ProXgressApp:
         makes a tiny one-line function right where you need it:
             lambda e: self.open_project(name)
         (on_click=self.open_project wouldn't work: Flet would pass it the event, not the name.)
+
+        STEP 8i: replace the chevron on the right with a delete button:
+            trailing=ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip="Delete project", on_click=...)
+        on_click: a lambda that calls self.delete_project_dialog(name), the same idea as the
+        tile's own on_click. (The tile and the button are separate controls: clicking the
+        button runs only the button's on_click, not the tile's.)
         """
         return ft.Card(content=ft.ListTile(
             leading=ft.Icon(ft.Icons.FOLDER),
@@ -677,7 +704,14 @@ class ProXgressApp:
                 if not line.startswith(("ID:", "Type:", "Stage:"))]
 
         # One stage_step per stage, top to bottom. enumerate gives each stage's index (0, 1, 2...).
-        steps = [self.stage_step(index, stage) for index, stage in enumerate(item.STAGES)]
+        # Step 8i: each one sits in a clickable Container (ink = the ripple when it's tapped).
+        # index=index in the lambda: each line remembers ITS OWN index. Without it, every
+        # lambda would see index as it is when the loop has finished: the last stage.
+        steps = [ft.Container(self.stage_step(index, stage), border_radius=8, ink=True,
+                              padding=ft.Padding.symmetric(vertical=4, horizontal=6),
+                              tooltip=f"Set to {stage}",
+                              on_click=lambda e, index=index: self.jump_to_stage(index))
+                 for index, stage in enumerate(item.STAGES)]
 
         # The big button says what it will do. disabled=True greys it out and ignores clicks.
         if item.is_complete():
@@ -702,6 +736,8 @@ class ProXgressApp:
             # The kind on the left; Edit (step 8h) and close (X) buttons on the right.
             ft.Row([ft.Text(kind.upper(), size=12, weight=ft.FontWeight.BOLD),
                     ft.Row([ft.IconButton(ft.Icons.EDIT, tooltip="Edit", on_click=self.edit_dialog),
+                            ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip="Delete",
+                                          on_click=self.delete_item_dialog),          # step 8i
                             ft.IconButton(ft.Icons.CLOSE, tooltip="Close", on_click=self.close_detail)],
                            spacing=0)],
                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
@@ -1261,6 +1297,114 @@ class ProXgressApp:
         self.refresh_items()
 
         
+    # ---------- Set a stage directly, delete an item or a project (step 8i) ----------
+    def offer_undo(self, message, item, old_stage):
+        """A message at the bottom of the window with an Undo button that puts item back at
+        old_stage. (See SETTING A STAGE DIRECTLY at the top.)"""
+        self.page.show_dialog(ft.SnackBar(ft.Text(message), action="Undo",
+                                          on_action=lambda e: self.restore_stage(item, old_stage)))
+
+    def restore_stage(self, item, old_stage):
+        """Undo's handler: the same four steps as any change."""
+        item.stage = old_stage
+        self.save()
+        self.show_detail()
+        self.refresh_items()
+
+    def jump_to_stage(self, index):
+        """STEP 8i. A line of the stage list was clicked: move the open item straight to the
+        stage at index (0 = the first stage, as in stage_step).
+
+            1. index is the stage it's at already -> return (nothing to do, nothing to save)
+            2. item = self.selected
+               old = item.stage                 <- BEFORE changing it: Undo needs it
+            3. item.stage = index
+            4. the usual: self.save(), self.show_detail(), self.refresh_items()
+            5. self.offer_undo(f"{item.name}: {item.stage_name()}", item, old)
+                  e.g. "2 - CAD-ROOF: Terminated"   with an Undo button
+        """
+        pass
+
+    def delete_item_dialog(self, e):
+        """The panel's bin button: ask first. A door's devices are deleted with it, so say so."""
+        item = self.selected
+        kind = ui.item_kind(item).lower()
+        lines = [ft.Text(f"Delete {kind} {item.name}?", weight=ft.FontWeight.BOLD)]
+        if isinstance(item, Door) and item.devices:
+            count = len(item.devices)
+            lines.append(ft.Text(f"Its {count} device{'s' if count > 1 else ''} will be deleted with it."))
+        lines.append(ft.Text("This can't be undone.", italic=True))
+        self.page.show_dialog(ft.AlertDialog(
+            title=ft.Text("Delete"),
+            content=ft.Column(lines, tight=True, width=420, spacing=8),
+            actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()),
+                     ft.FilledButton("Delete", icon=ft.Icons.DELETE,
+                                     style=ft.ButtonStyle(bgcolor=ft.Colors.ERROR, color=ft.Colors.ON_ERROR),
+                                     on_click=self.confirm_delete_item)],
+        ))
+
+    def delete_item_from_project(self, item):
+        """STEP 8i. Take item out of self.project. Which list or dict it lives in depends on
+        its kind, exactly as in main.py's delete_item:
+
+            Door              -> self.project.delete_door(item.item_id)   (its devices go with it)
+            Camera            -> self.project.delete_camera(item.item_id)
+            Device, loose     -> self.project.delete_device(item.item_id)
+            Device, on a door -> item.door.devices.remove(item)
+                                 (its door's list of devices; item.door IS the Door object)
+        Nothing to return. isinstance, and item.door is None for a loose device.
+        """
+        pass
+
+    def confirm_delete_item(self, e):
+        """STEP 8i. The pop-up's Delete button.
+
+            1. remember the name for the message:  name = self.selected.name
+            2. self.delete_item_from_project(self.selected)
+            3. self.save()
+            4. self.page.pop_dialog()
+            5. self.close_detail(None)     (the panel's item is gone: hide the panel, redraw the list)
+            6. self.page.show_dialog(ft.SnackBar(ft.Text(f"Deleted {name}.")))
+        Why step 1 first? After step 5, self.selected is None: there's no item left to ask.
+        """
+        pass
+
+    def delete_project_dialog(self, name):
+        """The bin button on a project's tile: the user must type the name before Delete works."""
+        delete_button = ft.FilledButton("Delete", icon=ft.Icons.DELETE, disabled=True,
+                                        style=ft.ButtonStyle(bgcolor=ft.Colors.ERROR, color=ft.Colors.ON_ERROR),
+                                        on_click=lambda e: self.remove_project(name))
+
+        def typed(e):                          # on every key: Delete only when the name matches
+            delete_button.disabled = (self.confirm_field.value or "").strip() != name
+            self.page.update()
+
+        self.confirm_field = ft.TextField(label="Type the project's name to confirm", on_change=typed)
+        self.page.show_dialog(ft.AlertDialog(
+            title=ft.Text(f"Delete project {name}?"),
+            content=ft.Column([
+                ft.Text("Every door, device and camera in it, with their stages and notes, will be "
+                        "deleted. Exports already made are kept."),
+                ft.Text("(The last backup, the .bak file in the data folder, is kept too.)", size=12, italic=True),
+                self.confirm_field,
+            ], tight=True, width=420, spacing=12),
+            actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()), delete_button],
+        ))
+
+    def remove_project(self, name):
+        """STEP 8i. The project pop-up's Delete button (it only works once the name is typed).
+
+            1. storage.delete_project(name, self.folder)     (pass the folder: the checks use a test one)
+            2. If it's the OPEN project, forget it (see DELETING at the top of the file):
+                   self.project is not None and self.project.name == name
+                   -> self.project = None  and  self.selected = None
+            3. self.page.pop_dialog()
+            4. self.show_projects()          (the list without it)
+            5. self.page.show_dialog(ft.SnackBar(ft.Text(f"Deleted project {name}.")))
+        """
+        pass
+
+
 def main(page):
     # Flet calls this once the window is open, handing it the page. From here on, nothing
     # runs until something on screen fires a handler.
