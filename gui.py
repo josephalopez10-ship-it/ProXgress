@@ -1354,7 +1354,14 @@ class ProXgressApp:
                                  (its door's list of devices; item.door IS the Door object)
         Nothing to return. isinstance, and item.door is None for a loose device.
         """
-        pass
+        if isinstance(item, Door):
+            self.project.delete_door(item.item_id)
+        elif isinstance(item, Camera):
+            self.project.delete_camera(item.item_id)
+        elif item.door is None:
+            self.project.delete_device(item.item_id)
+        else:
+            item.door.devices.remove(item)
 
     def confirm_delete_item(self, e):
         """STEP 8i. The pop-up's Delete button.
