@@ -179,7 +179,11 @@ def export_file_name(text, project_name):
     This is step 2 of main.py's export_report, without the input(): the text comes in as
     a parameter instead, and the name goes back with return instead of into a variable.
     """
-    pass
+    name = text.strip() or project_name
+    if not name.endswith(".csv"):
+        name = f"{name}.csv"
+    return name
+
 
 
 class ProXgressApp:
