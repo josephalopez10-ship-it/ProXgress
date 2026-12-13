@@ -36,8 +36,10 @@ STEP 8b (done): the dashboard: kind_card, stage_row and the cards line in show_d
 STEP 8c (done): the Items page: matching_items, item_tile and on_search.
 STEP 8d (done): the detail panel: on_click in item_tile, stage_step, next_stage, back_stage.
 STEP 8e (done): import from a drawing PDF: added_total, preview_import, apply_import.
-STEP 8f: export to a CSV file. You write export_file_name and save_export
-    (see EXPORTING A CSV below, and the "Export to CSV" section at the end).
+STEP 8f (done): export to a CSV file: export_file_name, save_export.
+STEP 8g: add an item (door, device or camera). You write add_item_to_project and
+    save_new_item (see ADDING AN ITEM below, and the "Add an item" section at the end).
+STEP 8h (next): edit an item.
     Checks: python check_gui.py    (no window opens; it uses a fake page)
     Run the real app: python gui.py
 
@@ -140,6 +142,29 @@ EXPORTING A CSV (step 8f)
 
     Typing a different name puts everything back (export_name_changed): the warning was
     about the OLD name.
+
+ADDING AN ITEM (step 8g)
+    The terminal's "2 Add door", "3 Add device" and "4 Add camera", as ONE pop-up:
+
+        Items: [Add item]
+            -> pop-up: chips  Door | Device | Camera  pick which boxes are shown
+            -> [Add] -> save_new_item -> add_item_to_project -> saved, pop-up closed,
+                        and the new item's detail panel opens
+
+    The pop-up has every box (ID, type, location, CAD ID, door, switch, height); the chip
+    hides the ones that kind doesn't use. add_values() reads them all into one dict:
+
+        {"id": "D101", "type": "", "location": "Main lobby", "cad_id": "CAD-7",
+         "door": "", "switch": "", "mount_height": ""}
+
+    already stripped of spaces. add_item_to_project picks out the keys its kind needs.
+
+    NEW IDEA: one place that says no. main.py's add_door printed its own error and returned
+    False; add_device did the same, and so did add_camera. Here add_item_to_project RAISES
+    ValueError for every problem (blank ID, taken ID, no such door) and doesn't show
+    anything. The ONE handler that calls it, save_new_item, catches it and puts the
+    message in red in the pop-up. The rules live in one function, the showing in another:
+    the same split as preview_import (raises) and read_pdf (shows).
 """
 
 import asyncio
@@ -147,7 +172,7 @@ import asyncio
 import flet as ft
 
 from proxgress import importer, reports, storage, theme, ui
-from proxgress.models import Project
+from proxgress.models import Camera, Device, Door, Project
 
 FILTERS = {"All": "All", "Door": "Doors", "Device": "Devices", "Camera": "Cameras",
            "Not complete": "Not complete"}         # filter key -> the chip's label
@@ -199,6 +224,7 @@ class ProXgressApp:
         self.selected = None        # step 8d: the item whose detail panel is open, or None
         self.pending_rows = None    # step 8e: rows read by the import preview, waiting for "Import"
         self.replace_ok = False     # step 8f: True once the "already exists" warning has been shown
+        self.add_kind = "Door"      # step 8g: which chip is selected in the Add item pop-up
 
         # Window settings. The two themes are colour sets from theme.py; theme_mode picks one.
         page.title = "ProXgress"
@@ -485,7 +511,10 @@ class ProXgressApp:
         # Not set_content: its Column scrolls, and a ListView can't sit inside something that
         # scrolls too. Here only the list scrolls, so the search box stays at the top.
         self.content.content = ft.Column(
-            [ft.Text("Items", size=28, weight=ft.FontWeight.BOLD),
+            # The title on the left, Add item (step 8g) on the right.
+            [ft.Row([ft.Text("Items", size=28, weight=ft.FontWeight.BOLD),
+                     ft.FilledButton("Add item", icon=ft.Icons.ADD, on_click=self.add_dialog)],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
              self.search_field, self.chips, self.count_text,
              # list | panel, side by side. expand=True on the Row gives it all the height left.
              ft.Row([self.item_list, self.detail], expand=True,
@@ -944,6 +973,113 @@ class ProXgressApp:
         count = reports.export_csv(self.project.all_items(), path)
         self.page.pop_dialog()
         self.page.show_dialog(ft.SnackBar(ft.Text(f"Exported {count} items to {path}")))
+
+
+    # ---------- Add an item (step 8g) ----------
+    # Each box: (key in add_values, label). The label of "id" changes with the kind.
+    ADD_BOXES = [("id", "Door number"), ("type", "Type (e.g. CARD READER, DOME)"),
+                 ("door", "On door number (blank = a loose device)"), ("location", "Location"),
+                 ("cad_id", "CAD ID (optional)"), ("switch", "Switch"), ("mount_height", "Mounting height")]
+    # Which boxes each kind shows. Device "location" is only for a LOOSE device: door_changed
+    # hides it while a door number is typed (a door device's location is its door's).
+    KIND_BOXES = {"Door": ["id", "location", "cad_id"],
+                  "Device": ["id", "type", "door", "location"],
+                  "Camera": ["id", "type", "location", "switch", "mount_height"]}
+    ID_LABELS = {"Door": "Door number", "Device": "Device ID", "Camera": "Camera ID"}
+
+    def add_dialog(self, e):
+        """The Add item button's handler: open the pop-up, set up for a Door to start with."""
+        self.add_fields = {key: ft.TextField(label=label, dense=True, on_submit=self.save_new_item)
+                           for key, label in self.ADD_BOXES}
+        self.add_fields["door"].on_change = self.door_changed
+        self.add_chips = ft.Row([ft.Chip(label=ft.Text(kind), on_select=lambda e, kind=kind: self.set_add_kind(kind))
+                                 for kind in self.KIND_BOXES], spacing=8)
+        self.add_message = ft.Text(color=ft.Colors.ERROR)       # problems show here, in red
+        self.page.show_dialog(ft.AlertDialog(
+            title=ft.Text("Add an item"),
+            content=ft.Column([self.add_chips, *self.add_fields.values(), self.add_message],
+                              tight=True, width=420, spacing=12, scroll=ft.ScrollMode.AUTO),
+            actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()),
+                     ft.FilledButton("Add", icon=ft.Icons.ADD, on_click=self.save_new_item)],
+        ))
+        self.set_add_kind("Door")
+
+    def set_add_kind(self, kind):
+        """A chip was clicked: highlight it, show only that kind's boxes, relabel the ID box."""
+        self.add_kind = kind
+        for chip, chip_kind in zip(self.add_chips.controls, self.KIND_BOXES):
+            chip.selected = chip_kind == kind
+        for key, field in self.add_fields.items():
+            field.visible = key in self.KIND_BOXES[kind]
+        self.add_fields["id"].label = self.ID_LABELS[kind]
+        self.add_message.value = ""
+        self.door_changed(None)                # also calls page.update()
+
+    def door_changed(self, e):
+        """A device on a door takes the door's location, so hide Location while a door is typed."""
+        if self.add_kind == "Device":
+            self.add_fields["location"].visible = not (self.add_fields["door"].value or "").strip()
+        self.page.update()
+
+    def add_values(self):
+        """Everything typed in the pop-up, as a dict of stripped strings (see ADDING AN ITEM)."""
+        return {key: (field.value or "").strip() for key, field in self.add_fields.items()}
+
+    def device_ids(self):
+        """Every device ID in the project: loose ones AND the ones on doors. (project.devices
+        alone is only the loose ones, so it can't tell you an ID is taken by a door device.)"""
+        return {item.item_id for item in self.project.all_items() if isinstance(item, Device)}
+
+    def show_new_item(self, item):
+        """Show the Items page with item's panel open. The search and filter are cleared,
+        so the new item can't be hidden by them."""
+        self.search_text = ""
+        self.filter = "All"
+        self.selected = item
+        self.rail.selected_index = 2
+        self.show_items()
+
+    def add_item_to_project(self, kind, values):
+        """STEP 8g. Make a kind ("Door", "Device" or "Camera") from values (add_values()'s
+        dict), add it to self.project and return it. Any problem -> raise ValueError with a
+        message for the user (save_new_item shows it); don't print or show anything here.
+
+        Door:    values["id"] blank -> raise ValueError("Door number can't be empty")
+                 door = Door(values["id"], values["location"], values["cad_id"])
+                 self.project.add_door(door)        (it raises "door ... already exists" itself)
+        Camera:  values["id"] blank -> raise ValueError("Camera ID can't be empty")
+                 Camera(values["id"], values["type"], values["location"],
+                        values["switch"], values["mount_height"])
+                 self.project.add_camera(camera)    (raises for a taken ID itself)
+        Device:  1. values["id"] blank -> raise ValueError("Device ID can't be empty")
+                 2. ID in self.device_ids() -> raise ValueError(f"device {values['id']} already exists")
+                    (project.add_device only checks LOOSE devices, so check all of them here)
+                 3. device = Device(values["id"], values["type"])
+                 4. values["door"] typed:
+                        not in self.project.doors -> raise ValueError(f"no door {values['door']}")
+                        otherwise  self.project.doors[values["door"]].add_device(device)
+                    values["door"] blank (a loose device):
+                        device.location = values["location"]
+                        self.project.add_device(device)
+        Then return the new item.
+
+        This is main.py's add_door, add_device and add_camera in one, with raise ValueError
+        where they had console.print(...) + return False. if / elif / else on kind.
+        """
+        pass
+
+    def save_new_item(self, e):
+        """STEP 8g. The Add button's handler (and Enter in any box).
+
+            1. try:   item = self.add_item_to_project(self.add_kind, self.add_values())
+               except ValueError as err:
+                   put str(err) in self.add_message.value, self.page.update(), and return
+                   (the pop-up stays open, so the user can fix what they typed)
+            2. self.save()
+            3. self.page.pop_dialog()
+            4. self.show_new_item(item)
+        """
+        pass
 
 
 def main(page):

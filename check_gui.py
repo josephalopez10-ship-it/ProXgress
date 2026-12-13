@@ -597,6 +597,119 @@ try:
         return storage.load_project("ALPHA", TEMP).to_dict() == app.project.to_dict()
     check("exporting doesn't change the project", nothing_changed, True)
 
+    print("\n--- 8g: add_item_to_project ---")
+    # ALPHA has door 1 (Hall) and door 2 (Roof). vals() is add_values()'s dict, blank by default.
+    BOXES = ("id", "type", "location", "cad_id", "door", "switch", "mount_height")
+
+    def vals(**typed):
+        return {key: typed.get(key, "") for key in BOXES}
+
+    def added(kind, **typed):
+        app, page = alpha_app()
+        item = app.add_item_to_project(kind, vals(**typed))
+        return app, item
+
+    def add_error(kind, before=(), **typed):
+        """The message of the ValueError raised, after adding each (kind, typed) in before."""
+        def run():
+            app, page = alpha_app()
+            for earlier_kind, earlier in before:
+                app.add_item_to_project(earlier_kind, vals(**earlier))
+            ids_before = sorted(item.item_id for item in app.project.all_items())
+            try:
+                app.add_item_to_project(kind, vals(**typed))
+            except ValueError as err:
+                ids_after = sorted(item.item_id for item in app.project.all_items())
+                return str(err) if ids_after == ids_before else f"{err} (but something was added)"
+            return "no error raised"
+        return run
+
+    def new_door():
+        app, door = added("Door", id="D9", location="Lab", cad_id="CAD-9")
+        return type(door).__name__, app.project.doors.get("D9") is door, door.location, door.cad_id
+    check("Door: made, added and returned", new_door, ("Door", True, "Lab", "CAD-9"))
+    check("Door: blank number", add_error("Door"), "Door number can't be empty")
+    check("Door: taken number", add_error("Door", id="1"), "door 1 already exists")
+
+    def new_camera():
+        app, cam = added("Camera", id="C1", type="DOME", location="Car park", switch="SW-1", mount_height="12'")
+        return (type(cam).__name__, app.project.cameras.get("C1") is cam,
+                cam.camera_type, cam.location, cam.switch, cam.mount_height)
+    check("Camera: made, added and returned", new_camera, ("Camera", True, "DOME", "Car park", "SW-1", "12'"))
+    check("Camera: blank ID", add_error("Camera"), "Camera ID can't be empty")
+    check("Camera: taken ID", add_error("Camera", before=[("Camera", {"id": "C1"})], id="C1"),
+          "camera C1 already exists")
+
+    def door_device():
+        app, dev = added("Device", id="R1", type="CARD READER", door="1")
+        return (type(dev).__name__, dev in app.project.doors["1"].devices, dev.door_number,
+                dev.location, "R1" in app.project.devices)
+    check("Device on a door: on that door, takes its location", door_device,
+          ("Device", True, "1", "Hall", False))
+
+    def loose_device():
+        app, dev = added("Device", id="DB1", type="DURESS BUTTON", location="Front desk")
+        return app.project.devices.get("DB1") is dev, dev.location, dev.door_number
+    check("Device with no door: a loose device with its own location", loose_device,
+          (True, "Front desk", ""))
+    check("Device: blank ID", add_error("Device", door="1"), "Device ID can't be empty")
+    check("Device: no such door (and nothing added)", add_error("Device", id="R1", door="99"), "no door 99")
+    check("Device: ID taken by a door's device",
+          add_error("Device", before=[("Device", {"id": "R1", "door": "1"})], id="R1", location="Gate"),
+          "device R1 already exists")
+    check("Device: ID taken by a loose device",
+          add_error("Device", before=[("Device", {"id": "DB1"})], id="DB1", door="2"),
+          "device DB1 already exists")
+
+    print("\n--- 8g: the Add item pop-up (save_new_item) ---")
+
+    def items_app():
+        app, page = alpha_app()
+        app.go_to(2)                           # the Items page
+        return app, page
+
+    def add_click(app, page, kind, **typed):
+        """Open Add item, click the kind's chip, type into the boxes, click Add."""
+        app.content.content.controls[0].controls[1].on_click(None)      # Add item
+        chips = {chip.label.value: chip for chip in app.add_chips.controls}
+        chips[kind].on_select(None)
+        for key, text in typed.items():
+            app.add_fields[key].value = text
+        page.dialogs[-1].actions[1].on_click(None)                       # Add
+
+    def chip_boxes():
+        app, page = items_app()
+        app.add_dialog(None)
+        app.add_chips.controls[2].on_select(None)                       # Camera
+        return [key for key, field in app.add_fields.items() if field.visible], app.add_fields["id"].label
+    check("Camera chip: only the camera boxes, ID box relabelled", chip_boxes,
+          (["id", "type", "location", "switch", "mount_height"], "Camera ID"))
+
+    def added_by_click():
+        app, page = items_app()
+        add_click(app, page, "Door", id="D9", location="Lab")
+        on_disk = storage.load_project("ALPHA", TEMP)
+        return (len(page.dialogs), "D9" in on_disk.doors, app.selected.item_id if app.selected else None,
+                app.detail.visible, app.rail.selected_index)
+    check("Add: saved, pop-up closed, the new item's panel open on Items", added_by_click,
+          (0, True, "D9", True, 2))
+
+    def refused_by_click():
+        app, page = items_app()
+        add_click(app, page, "Door", id="1")
+        return len(page.dialogs), app.add_message.value, len(storage.load_project("ALPHA", TEMP).doors)
+    check("a problem: red message, pop-up stays open, nothing saved", refused_by_click,
+          (1, "door 1 already exists", 2))
+
+    def shown_despite_search():
+        app, page = items_app()
+        app.search_field.value = "Roof"
+        app.on_search(FakeEvent(app.search_field))        # the list shows only door 2
+        add_click(app, page, "Camera", id="C1", location="Car park")
+        return app.search_text, [tile.title.value for tile in app.item_list.controls if tile.selected]
+    check("the search is cleared, so the new item is in the list (highlighted)", shown_despite_search,
+          ("", ["C1"]))
+
     print("\n--- finished parts (new project, navigation) ---")
 
     def created():

@@ -220,7 +220,8 @@ Structure: a ProXgressApp class with a NavigationRail:
   Dashboard  a progress card per kind + stage breakdown bars; Import PDF and
              Export CSV buttons (Export greyed out when there are no items)
   Items      search box, filter chips (all/doors/devices/cameras),
-             list capped at 200 rows, click a row to open the detail panel
+             list capped at 200 rows, click a row to open the detail panel;
+             Add item button
   Detail     item info, stage list, Next stage / Back one stage, notes;
              saves after every change
   Import     pop-up: file (Browse... or paste a path) + schedule pages ->
@@ -237,6 +238,14 @@ Structure: a ProXgressApp class with a NavigationRail:
              over it); typing a different name resets it. In the planned web
              version the file would land on the computer running the app, not
              the phone, so it will need a download instead.
+  Add item   pop-up: Door / Device / Camera chips choose which boxes show.
+             A device with a door number goes on that door (Location is
+             hidden: it's the door's); blank door = a loose device with its
+             own location. add_item_to_project raises ValueError for every
+             problem; save_new_item shows it in red. After adding, the Items
+             page opens with the new item's panel (search/filter cleared).
+             Device IDs are checked against EVERY device, door ones included
+             (see section 14: the terminal app doesn't do this yet).
 
 GUI build steps:
   8a  Projects page, theme toggle, open project ............ done
@@ -245,7 +254,8 @@ GUI build steps:
   8d  Detail panel (stage_step, next_stage, back_stage) ..... done
   8e  PDF import (added_total, preview_import, apply_import)  done
   8f  CSV export (export_file_name, save_export) ............. done
-  Next: add/edit items in the GUI
+  8g  Add an item (add_item_to_project, save_new_item) ........ in progress
+  8h  Edit an item ............................................ next
   Also needed: phone-sized layout (the rail is always shown and the
   detail panel is a fixed 360 px beside the list; neither fits a phone)
 
@@ -256,7 +266,7 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-12 (step 8f finished):
+Status on 2026-12-12 (after setting up step 8g):
   check_models.py    65 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
@@ -265,8 +275,9 @@ Status on 2026-12-12 (step 8f finished):
   check_reports.py   46 pass
   check_loose.py     35 pass
   check_cad.py       34 pass
-  check_gui.py       89 pass   (no window opens)
-  Total: 435 pass, 0 fail.
+  check_gui.py       90 pass, 15 fail  (no window opens; the 15 are the
+                                       step 8g checks waiting for Joseph's code)
+  Total: 436 pass, 15 fail (451 checks).
 
 
 -------------------------------------------------------------------------------
@@ -289,6 +300,8 @@ Status on 2026-12-12 (step 8f finished):
             Step 8f set up: CSV export in the GUI (pop-up, Replace
             confirmation, 13 new checks). Step 8f finished: all 435
             checks pass.
+            Step 8g set up: add an item in the GUI (one pop-up for all
+            three kinds, 16 new checks). Editing split off as step 8h.
 
 
 -------------------------------------------------------------------------------
@@ -320,8 +333,13 @@ Drawings and job data describe client security systems.
 -------------------------------------------------------------------------------
 14. KNOWN GAPS / IDEAS
 -------------------------------------------------------------------------------
-  - Finish the GUI: add/edit items (the last thing only the terminal app
-    can do, along with delete item and set stage directly).
+  - Finish the GUI: add items (step 8g, in progress), edit items (8h);
+    still terminal-only after that: delete item, set stage directly.
+  - Device IDs can repeat in the terminal app: Project.add_device only
+    checks LOOSE devices and Door.add_device checks nothing, so main.py's
+    Add device (and Edit item renames) can make two devices with one ID on
+    different doors. The GUI checks every device (gui.py device_ids). Fix
+    the models so both front ends are safe.
   - Try steps 8e/8f (import, export) in the real window on the Pi (Browse
     uses zenity; the checks use a fake page, so the window is untested).
   - Phone-sized GUI layout (see section 9).
