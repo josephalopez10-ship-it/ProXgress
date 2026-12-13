@@ -222,8 +222,8 @@ Structure: a ProXgressApp class with a NavigationRail:
   Items      search box, filter chips (all/doors/devices/cameras),
              list capped at 200 rows, click a row to open the detail panel;
              Add item button
-  Detail     item info, stage list, Next stage / Back one stage, notes;
-             saves after every change
+  Detail     item info, stage list, Next stage / Back one stage, notes,
+             Edit (pencil) button; saves after every change
   Import     pop-up: file (Browse... or paste a path) + schedule pages ->
              Read PDF -> preview report on a COPY -> "Import N items" -> saves.
              The PDF is read in a separate thread (asyncio.to_thread) so the
@@ -246,6 +246,13 @@ Structure: a ProXgressApp class with a NavigationRail:
              page opens with the new item's panel (search/filter cleared).
              Device IDs are checked against EVERY device, door ones included
              (see section 14: the terminal app doesn't do this yet).
+  Edit item  pop-up from the panel's pencil: the item's boxes, filled in.
+             A blank box means "make it blank" (a blank ID is refused).
+             Door: number, location, CAD ID. Camera: ID, type, location,
+             switch, height. Device: ID, type, + location if loose (a door
+             device's location is its door's; moving a device to another
+             door isn't possible yet). The rename (the only step that can
+             fail) runs FIRST, so a refused edit changes nothing.
 
 GUI build steps:
   8a  Projects page, theme toggle, open project ............ done
@@ -255,7 +262,7 @@ GUI build steps:
   8e  PDF import (added_total, preview_import, apply_import)  done
   8f  CSV export (export_file_name, save_export) ............. done
   8g  Add an item (add_item_to_project, save_new_item) ........ done
-  8h  Edit an item ............................................ next
+  8h  Edit an item (edit_item_in_project, save_edit) .......... in progress
   Also needed: phone-sized layout (the rail is always shown and the
   detail panel is a fixed 360 px beside the list; neither fits a phone)
 
@@ -266,7 +273,7 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-12 (step 8g finished):
+Status on 2026-12-12 (after setting up step 8h):
   check_models.py    65 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
@@ -275,8 +282,9 @@ Status on 2026-12-12 (step 8g finished):
   check_reports.py   46 pass
   check_loose.py     35 pass
   check_cad.py       34 pass
-  check_gui.py       105 pass  (no window opens)
-  Total: 451 pass, 0 fail.
+  check_gui.py       107 pass, 13 fail  (no window opens; the 13 are the
+                                        step 8h checks waiting for Joseph's code)
+  Total: 453 pass, 13 fail (466 checks).
 
 
 -------------------------------------------------------------------------------
@@ -302,6 +310,8 @@ Status on 2026-12-12 (step 8g finished):
             Step 8g set up: add an item in the GUI (one pop-up for all
             three kinds, 16 new checks). Editing split off as step 8h.
             Step 8g finished: all 451 checks pass.
+            Step 8h set up: edit an item from the detail panel (rename
+            first so a refused edit changes nothing, 15 new checks).
 
 
 -------------------------------------------------------------------------------
@@ -333,13 +343,18 @@ Drawings and job data describe client security systems.
 -------------------------------------------------------------------------------
 14. KNOWN GAPS / IDEAS
 -------------------------------------------------------------------------------
-  - Finish the GUI: edit items (step 8h);
+  - Finish the GUI: edit items (step 8h, in progress);
     still terminal-only after that: delete item, set stage directly.
   - Device IDs can repeat in the terminal app: Project.add_device only
     checks LOOSE devices and Door.add_device checks nothing, so main.py's
     Add device (and Edit item renames) can make two devices with one ID on
     different doors. The GUI checks every device (gui.py device_ids). Fix
     the models so both front ends are safe.
+  - main.py's Edit item changes the location BEFORE renaming. If the rename
+    is refused (taken ID) it returns False, but the new location stays on
+    the item in memory and is saved with the next change. Fix: rename
+    first, as gui.py's edit_item_in_project does.
+  - Moving a device to a different door (GUI and terminal).
   - Try steps 8e-8g (import, export, add item) in the real window on the
     Pi (Browse uses zenity; the checks use a fake page, so the window
     itself is untested).

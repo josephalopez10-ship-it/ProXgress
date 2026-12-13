@@ -710,6 +710,131 @@ try:
     check("the search is cleared, so the new item is in the list (highlighted)", shown_despite_search,
           ("", ["C1"]))
 
+    print("\n--- 8h: edit_item_in_project ---")
+    # SITE: door 1 (Hall), door 2 (Roof, CAD-ROOF) with reader RDR-2, camera CAM-1 (Car park).
+    # edit_site() adds a loose duress button DB-1 (Front desk) and a 2nd camera CAM-2.
+
+    def edit_site():
+        app, page = site_app()
+        loose = Device("DB-1", "DURESS BUTTON")
+        loose.location = "Front desk"
+        app.project.add_device(loose)
+        app.project.add_camera(Camera("CAM-2", location="Gate"))
+        return app
+
+    def find(app, item_id):
+        return next(item for item in app.project.all_items() if item.item_id == item_id)
+
+    def edited(item_id, **typed):
+        """Edit item_id with the boxes filled in as they'd start, then changed by typed."""
+        app = edit_site()
+        item = find(app, item_id)
+        values = {**app.current_values(item), **typed}
+        app.edit_item_in_project(item, values)
+        return app, item
+
+    def edit_error(item_id, **typed):
+        """The ValueError's message, and whether the item came through untouched."""
+        def run():
+            app = edit_site()
+            item = find(app, item_id)
+            before = item.to_dict()
+            keys_before = (sorted(app.project.doors), sorted(app.project.cameras), sorted(app.project.devices))
+            try:
+                app.edit_item_in_project(item, {**app.current_values(item), **typed})
+            except ValueError as err:
+                keys_after = (sorted(app.project.doors), sorted(app.project.cameras), sorted(app.project.devices))
+                untouched = item.to_dict() == before and keys_after == keys_before
+                return str(err), "untouched" if untouched else "CHANGED"
+            return "no error raised"
+        return run
+
+    def door_renamed():
+        app, door = edited("2", id="2A", location="Roof east", cad_id="CAD-R2")
+        return (sorted(app.project.doors), app.project.doors["2A"] is door, door.location, door.cad_id,
+                find(app, "RDR-2").door_number)
+    check("Door: renamed (its reader follows), location and CAD ID changed", door_renamed,
+          (["1", "2A"], True, "Roof east", "CAD-R2", "2A"))
+
+    def door_same_id():
+        app, door = edited("2", location="Roof west")
+        return sorted(app.project.doors), door.location
+    check("Door: same ID, just a new location", door_same_id, (["1", "2"], "Roof west"))
+
+    def door_blanked():
+        app, door = edited("2", location="", cad_id="")
+        return door.location, door.cad_id
+    check("a box emptied on purpose -> blank (not 'keep it')", door_blanked, ("", ""))
+    check("blank ID -> error, nothing changed", edit_error("2", id="", location="Elsewhere"),
+          ("ID can't be empty", "untouched"))
+    check("Door: taken number -> error, and the new location NOT applied either",
+          edit_error("2", id="1", location="Roof east"), ("door 1 already exists", "untouched"))
+
+    def camera_edited():
+        app, cam = edited("CAM-1", id="CAM-1B", type="PTZ", location="Car park north", switch="SW-3",
+                          mount_height="20'")
+        return (sorted(app.project.cameras), cam.camera_type, cam.location, cam.switch, cam.mount_height)
+    check("Camera: renamed, type, location, switch and height changed", camera_edited,
+          (["CAM-1B", "CAM-2"], "PTZ", "Car park north", "SW-3", "20'"))
+    check("Camera: taken ID -> error, nothing changed", edit_error("CAM-1", id="CAM-2", type="PTZ"),
+          ("camera CAM-2 already exists", "untouched"))
+
+    def door_device_edited():
+        app, reader = edited("RDR-2", id="RDR-9", type="IRIS READER")
+        return (reader in app.project.doors["2"].devices, reader.item_id, reader.device_type,
+                reader.location, sorted(app.project.devices))
+    check("Device on a door: renamed and retyped, still on its door", door_device_edited,
+          (True, "RDR-9", "IRIS READER", "Roof", ["DB-1"]))
+    check("Device on a door: ID taken by a loose device -> error, nothing changed",
+          edit_error("RDR-2", id="DB-1", type="IRIS READER"), ("device DB-1 already exists", "untouched"))
+
+    def loose_edited():
+        app, button = edited("DB-1", id="DB-2", type="PANIC BUTTON", location="Back office")
+        return sorted(app.project.devices), app.project.devices["DB-2"] is button, button.device_type, button.location
+    check("Loose device: renamed (in project.devices too), retyped, moved", loose_edited,
+          (["DB-2"], True, "PANIC BUTTON", "Back office"))
+    check("Loose device: ID taken by a door's device -> error, nothing changed",
+          edit_error("DB-1", id="RDR-2", location="Back office"), ("device RDR-2 already exists", "untouched"))
+
+    print("\n--- 8h: the Edit pop-up (save_edit) ---")
+
+    def pencil(app):
+        """The Edit button in the open panel's top row."""
+        return app.detail.content.controls[0].controls[1].controls[0]
+
+    def edit_popup(item_id):
+        app, page = items_page()
+        row_for(app, item_id).on_click(None)
+        pencil(app).on_click(None)
+        return app, page
+
+    def filled_in():
+        app, page = edit_popup("2")
+        return {key: field.value for key, field in app.edit_fields.items()}
+    check("pencil -> pop-up with the door's boxes, filled in", filled_in,
+          {"id": "2", "location": "Roof", "cad_id": "CAD-ROOF"})
+    check("a door's device has no Location box", lambda: list(edit_popup("RDR-2")[0].edit_fields), ["id", "type"])
+
+    def saved_by_click():
+        app, page = edit_popup("CAM-1")
+        app.edit_fields["id"].value = "CAM-9"
+        app.edit_fields["location"].value = "  Loading dock "
+        page.dialogs[-1].actions[1].on_click(None)                       # Save
+        on_disk = storage.load_project("SITE", TEMP)
+        panel_name = app.detail.content.controls[1].value
+        return (len(page.dialogs), sorted(on_disk.cameras), on_disk.cameras["CAM-9"].location, panel_name,
+                [tile.title.value for tile in app.item_list.controls if tile.selected])
+    check("Save: saved, pop-up closed, panel and row show the new ID", saved_by_click,
+          (0, ["CAM-9"], "Loading dock", "CAM-9", ["CAM-9"]))
+
+    def refused_by_click():
+        app, page = edit_popup("2")
+        app.edit_fields["id"].value = "1"
+        page.dialogs[-1].actions[1].on_click(None)
+        return len(page.dialogs), app.edit_message.value, sorted(storage.load_project("SITE", TEMP).doors)
+    check("a problem: red message, pop-up stays open, nothing saved", refused_by_click,
+          (1, "door 1 already exists", ["1", "2"]))
+
     print("\n--- finished parts (new project, navigation) ---")
 
     def created():

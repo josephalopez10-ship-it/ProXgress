@@ -37,9 +37,9 @@ STEP 8c (done): the Items page: matching_items, item_tile and on_search.
 STEP 8d (done): the detail panel: on_click in item_tile, stage_step, next_stage, back_stage.
 STEP 8e (done): import from a drawing PDF: added_total, preview_import, apply_import.
 STEP 8f (done): export to a CSV file: export_file_name, save_export.
-STEP 8g: add an item (door, device or camera). You write add_item_to_project and
-    save_new_item (see ADDING AN ITEM below, and the "Add an item" section at the end).
-STEP 8h (next): edit an item.
+STEP 8g (done): add an item: add_item_to_project, save_new_item.
+STEP 8h: edit an item. You write edit_item_in_project and save_edit
+    (see EDITING AN ITEM below, and the "Edit an item" section at the end).
     Checks: python check_gui.py    (no window opens; it uses a fake page)
     Run the real app: python gui.py
 
@@ -165,6 +165,27 @@ ADDING AN ITEM (step 8g)
     anything. The ONE handler that calls it, save_new_item, catches it and puts the
     message in red in the pop-up. The rules live in one function, the showing in another:
     the same split as preview_import (raises) and read_pdf (shows).
+
+EDITING AN ITEM (step 8h)
+    The terminal's "11 Edit item", from the detail panel:
+
+        detail panel: [pencil] -> pop-up with the item's boxes, FILLED IN with what it has now
+            -> [Save] -> save_edit -> edit_item_in_project -> saved, panel and list redrawn
+
+    Same boxes and same dict as Add item (edit_values() is add_values() for this pop-up),
+    but only the boxes this item can change. A device on a door has no Location box: its
+    location is its door's. (Moving a device to another door isn't possible yet.)
+
+    Two differences from the terminal version:
+    - The boxes start FILLED IN, so a blank box means "make this blank", not "keep it".
+      (A blank ID is still an error: everything needs an ID.)
+    - NEW IDEA: check before you change. If the new ID is taken, NOTHING may change, not
+      even the location that was typed correctly. Otherwise the item is left half-edited
+      in memory, and the next save writes that half-edit to the file.
+      So the ONE step that can fail (the rename) goes FIRST. If it raises, nothing else
+      has been touched yet. The rest (location, type...) are plain assignments that can't
+      fail, so they come after.
+      (main.py's edit_item changes the location first, then renames. Spot the bug?)
 """
 
 import asyncio
@@ -678,8 +699,11 @@ class ProXgressApp:
 
         self.detail.content = ft.Column([
             # The kind on the left, a close (X) button on the right.
+            # The kind on the left; Edit (step 8h) and close (X) buttons on the right.
             ft.Row([ft.Text(kind.upper(), size=12, weight=ft.FontWeight.BOLD),
-                    ft.IconButton(ft.Icons.CLOSE, tooltip="Close", on_click=self.close_detail)],
+                    ft.Row([ft.IconButton(ft.Icons.EDIT, tooltip="Edit", on_click=self.edit_dialog),
+                            ft.IconButton(ft.Icons.CLOSE, tooltip="Close", on_click=self.close_detail)],
+                           spacing=0)],
                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
             ft.Text(item.name, size=20, weight=ft.FontWeight.BOLD),
             *info,
@@ -1113,6 +1137,93 @@ class ProXgressApp:
         self.save()
         self.page.pop_dialog()
         self.show_new_item(item)
+
+
+    # ---------- Edit an item (step 8h) ----------
+    def edit_boxes(self, item):
+        """Which of ADD_BOXES this item can change (see EDITING AN ITEM at the top)."""
+        kind = ui.item_kind(item)
+        if kind == "Device" and item.door is not None:       # on a door: no Location box
+            return ["id", "type"]
+        return self.KIND_BOXES[kind] if kind != "Device" else ["id", "type", "location"]
+
+    def current_values(self, item):
+        """What the item has now, as an edit_values()-style dict, to fill the boxes in with."""
+        return {"id": item.item_id,
+                "type": getattr(item, "device_type", None) or getattr(item, "camera_type", ""),
+                "location": item.location,
+                "cad_id": getattr(item, "cad_id", ""),
+                "door": "",
+                "switch": getattr(item, "switch", ""),
+                "mount_height": getattr(item, "mount_height", "")}
+        # getattr(item, "cad_id", "") = item.cad_id if it has one, otherwise "" (only doors do)
+
+    def edit_dialog(self, e):
+        """The panel's pencil button: open the pop-up, boxes filled in from self.selected."""
+        item = self.selected
+        kind = ui.item_kind(item)
+        now = self.current_values(item)
+        labels = dict(self.ADD_BOXES)
+        labels["id"] = self.ID_LABELS[kind]
+        labels["type"] = "Type"
+        self.edit_fields = {key: ft.TextField(label=labels[key], value=now[key], dense=True,
+                                              on_submit=self.save_edit)
+                            for key in self.edit_boxes(item)}
+        notes = []
+        if kind == "Device" and item.door is not None:
+            notes = [ft.Text(f"On door {item.door_number}: its location is the door's.", size=12, italic=True)]
+        self.edit_message = ft.Text(color=ft.Colors.ERROR)
+        self.page.show_dialog(ft.AlertDialog(
+            title=ft.Text(f"Edit {kind.lower()} {item.name}"),
+            content=ft.Column([*self.edit_fields.values(), *notes, self.edit_message],
+                              tight=True, width=420, spacing=12, scroll=ft.ScrollMode.AUTO),
+            actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()),
+                     ft.FilledButton("Save", icon=ft.Icons.SAVE, on_click=self.save_edit)],
+        ))
+
+    def edit_values(self):
+        """Like add_values(): every box's text, stripped. Boxes this item doesn't have are ""."""
+        values = {key: "" for key, label in self.ADD_BOXES}
+        for key, field in self.edit_fields.items():
+            values[key] = (field.value or "").strip()
+        return values
+
+    def edit_item_in_project(self, item, values):
+        """STEP 8h. Change item to match values (edit_values()'s dict). Any problem -> raise
+        ValueError, and then NOTHING about the item may have changed (see EDITING AN ITEM).
+
+        1. values["id"] blank -> raise ValueError("ID can't be empty")
+        2. RENAME FIRST, the only step that can fail. Only if values["id"] != item.item_id:
+               Door    -> self.project.rename_door(item.item_id, values["id"])
+               Camera  -> self.project.rename_camera(item.item_id, values["id"])
+               Device  -> first: ID in self.device_ids() -> raise ValueError(f"device {values['id']} already exists")
+                          (as in step 8g: project.rename_device only checks LOOSE devices)
+                          then:  loose (item.door is None) -> self.project.rename_device(item.item_id, values["id"])
+                                 on a door                 -> item.item_id = values["id"]
+           The rename_ methods raise their own ValueError for a taken ID: let it go up.
+        3. Then everything else, by kind:
+               Door    item.location, item.cad_id
+               Camera  item.camera_type (from values["type"]), item.location, item.switch,
+                       item.mount_height
+               Device  item.device_type (from values["type"]), and ONLY for a loose device:
+                       item.location  (setting it on a door device raises ValueError)
+
+        Nothing to return. isinstance(item, Door) etc. picks the kind, as in main.py's
+        edit_item (Door, Device and Camera are already imported at the top of this file).
+        """
+        pass
+
+    def save_edit(self, e):
+        """STEP 8h. The Save button's handler (and Enter in any box). Like save_new_item:
+
+            1. try:   self.edit_item_in_project(self.selected, self.edit_values())
+               except ValueError as err:   message in self.edit_message, page.update(), return
+            2. self.save()
+            3. self.page.pop_dialog()
+            4. self.show_detail()       (the panel shows the new ID, location...)
+            5. self.refresh_items()     (so does the row in the list; it calls page.update())
+        """
+        pass
 
 
 def main(page):
