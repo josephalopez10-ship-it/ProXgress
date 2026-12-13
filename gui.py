@@ -938,7 +938,7 @@ class ProXgressApp:
         name = export_file_name(self.export_field.value, self.project.name)
         reports.EXPORT_DIR.mkdir(parents=True, exist_ok=True)
         path = reports.EXPORT_DIR / name
-        if path.exists() and  not self.replace_ok:
+        if path.exists() and not self.replace_ok:
             self.ask_replace(path)
             return
         count = reports.export_csv(self.project.all_items(), path)
