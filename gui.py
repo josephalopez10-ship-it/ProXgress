@@ -628,7 +628,10 @@ class ProXgressApp:
         The button is greyed out when the item is complete, so advance() can't be clicked
         into its "already complete" error.
         """
-        pass
+        self.selected.advance()
+        self.save()
+        self.show_detail()
+        self.refresh_items()
 
     def back_stage(self, e):
         """STEP 8d. "Back one stage", for a stage clicked by mistake. The same four steps as
@@ -636,7 +639,12 @@ class ProXgressApp:
         change self.selected.stage yourself.
         Never below 0: if the stage is already 0, do nothing at all (return straight away).
         """
-        pass
+        if self.selected.stage == 0:
+            return
+        self.selected.stage -= 1
+        self.save()
+        self.show_detail()
+        self.refresh_items()
 
 def main(page):
     # Flet calls this once the window is open, handing it the page. From here on, nothing
