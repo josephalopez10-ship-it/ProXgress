@@ -789,7 +789,9 @@ class ProXgressApp:
         This is the first half of main.py's import_pdf, without the input() and print():
         the pop-up already has what the user typed, and read_pdf shows the report.
             1. Tidy the path: strip spaces AND quote marks from both ends (a path pasted
-               from a file manager often comes wrapped in quotes):  .strip().strip("'\\"")
+               from a file manager often comes wrapped in quotes). Copy the .strip() line
+               from main.py's import_pdf (this docstring would have to write it with a
+               doubled backslash, which isn't what goes in the code).
             2. If the path is now empty, raise ValueError("Choose a PDF file first.")
             3. pages = importer.parse_page_range(page_text)
             4. rows = importer.read_pdf_rows(path, pages)
@@ -800,8 +802,15 @@ class ProXgressApp:
         Don't catch any errors here: read_pdf catches FileNotFoundError and ValueError and
         shows the message in red in the pop-up. That's why step 2 RAISES rather than returning.
         """
-        pass
-
+        path = path.strip().strip("'\"")
+        if not path:
+            raise ValueError("Choose a PDF file first.")
+        pages = importer.parse_page_range(page_text)
+        rows = importer.read_pdf_rows(path, pages)
+        preview = Project.from_dict(self.project.to_dict())
+        report = importer.import_rows(preview, rows)
+        return rows, report
+    
     def apply_import(self, e):
         """STEP 8e. The "Import N items" button's handler: do the import for real.
         The rows are in self.pending_rows (read_pdf kept them from the preview).
