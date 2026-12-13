@@ -935,7 +935,15 @@ class ProXgressApp:
         No self.save() this time: exporting reads the project, it doesn't change it.
         Hint for step 3: path.exists() is True or False, and "not" flips True/False.
         """
-        pass
+        name = export_file_name(self.export_field.value, self.project.name)
+        reports.EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+        path = reports.EXPORT_DIR / name
+        if path.exists() and  not self.replace_ok:
+            self.ask_replace(path)
+            return
+        count = reports.export_csv(self.project.all_items(), path)
+        self.page.pop_dialog()
+        self.page.show_dialog(ft.SnackBar(ft.Text(f"Exported {count} items to {path}")))
 
 
 def main(page):
