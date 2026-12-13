@@ -1066,8 +1066,33 @@ class ProXgressApp:
         This is main.py's add_door, add_device and add_camera in one, with raise ValueError
         where they had console.print(...) + return False. if / elif / else on kind.
         """
-        pass
-
+        if kind == "Door":
+            if not values["id"]:
+                raise ValueError("Door number can't be empty")
+            door = Door(values["id"], values["location"], values["cad_id"])
+            self.project.add_door(door)
+            return door 
+        elif kind == "Camera":
+            if not values["id"]:
+                raise ValueError("Camera ID can't be empty")
+            camera = Camera(values["id"], values["type"], values["location"], values["switch"], values["mount_height"])
+            self.project.add_camera(camera)
+            return camera
+        else:
+            if not values["id"]:
+                raise ValueError("Device ID can't be empty")
+            if values["id"] in self.device_ids():
+                raise ValueError(f"device {values['id']} already exists")
+            device = Device(values["id"], values["type"])
+            if values["door"]:
+                if values["door"] not in self.project.doors:
+                    raise ValueError(f"no door {values['door']}")
+                self.project.doors[values["door"]].add_device(device)
+            else:
+                device.location = values["location"]
+                self.project.add_device(device)
+            return device
+                
     def save_new_item(self, e):
         """STEP 8g. The Add button's handler (and Enter in any box).
 
