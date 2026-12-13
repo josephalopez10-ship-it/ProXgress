@@ -34,8 +34,9 @@ HOW THIS FILE IS LAID OUT
 STEP 8a (done): toggle_theme, project_tile and open_project.
 STEP 8b (done): the dashboard: kind_card, stage_row and the cards line in show_dashboard.
 STEP 8c (done): the Items page: matching_items, item_tile and on_search.
-STEP 8d: the detail panel. You add on_click to item_tile, and write stage_step, next_stage
-    and back_stage.
+STEP 8d (done): the detail panel: on_click in item_tile, stage_step, next_stage, back_stage.
+STEP 8e: import from a drawing PDF. You write added_total, preview_import and apply_import
+    (see IMPORTING A PDF below, and the "Import from a PDF" section near the end).
     Checks: python check_gui.py    (no window opens; it uses a fake page)
     Run the real app: python gui.py
 
@@ -93,17 +94,56 @@ CHANGING DATA FROM THE GUI (step 8d)
 
     Step 4 matters: the row in the list shows the stage too, so it must be redrawn as well.
     self.selected is the item whose panel is open (None = no panel).
+
+IMPORTING A PDF (step 8e)
+    The same job as the terminal's "12 Import PDF" (main.py's import_pdf), in a pop-up:
+
+        Dashboard: [Import PDF]
+            -> pop-up: file (Browse...) + schedule pages + [Read PDF]
+            -> preview_import   reads the PDF and imports into a COPY: nothing changes yet
+            -> pop-up shows the report (doors / devices / cameras that WOULD be added)
+            -> [Import N items] -> apply_import   imports into the REAL project and saves
+
+    The rows read in the preview are kept in self.pending_rows, so apply_import doesn't
+    have to read the slow PDF a second time.
+
+    NEW IDEA: a job that takes a long time. Reading 18 schedule pages takes over a minute.
+    A handler that just did the work would freeze the window for all that time: no
+    redraws, no clicks, the operating system may even call it "not responding". So the
+    handler (read_pdf, written for you) is an ASYNC method, and hands the slow part to a
+    separate thread:
+
+        rows, report = await asyncio.to_thread(self.preview_import, path, page_text)
+
+    "await" means: pause this handler until the thread finishes, and keep the window
+    working meanwhile (the spinner keeps spinning). Your preview_import is an ordinary
+    function: it doesn't need to know it runs in a thread.
 """
+
+import asyncio
 
 import flet as ft
 
-from proxgress import reports, storage, theme, ui
+from proxgress import importer, reports, storage, theme, ui
 from proxgress.models import Project
 
 FILTERS = {"All": "All", "Door": "Doors", "Device": "Devices", "Camera": "Cameras",
            "Not complete": "Not complete"}         # filter key -> the chip's label
 KIND_ICONS = {"Door": ft.Icons.DOOR_FRONT_DOOR, "Device": ft.Icons.SENSORS, "Camera": ft.Icons.VIDEOCAM}
 SHOW_LIMIT = 200    # the most rows the Items page draws at once (a big job has thousands)
+
+
+def added_total(report):
+    """STEP 8e. How many items an import report says were added: doors + devices + cameras.
+
+        added_total({"doors_added": 3, "devices_added": 7, "cameras_added": 2,
+                     "duplicates": ["AC-017"], "not_on_a_door": [], "ignored": 4})   -> 12
+
+    Only the three ..._added numbers count. Duplicates were skipped, not added, and the
+    not_on_a_door devices are already counted in devices_added.
+    (main.py's import_pdf adds the same three numbers: this gives that sum a name.)
+    """
+    pass
 
 
 class ProXgressApp:
@@ -117,6 +157,7 @@ class ProXgressApp:
         self.search_text = ""       # step 8c: what's typed in the Items search box
         self.filter = "All"         # step 8c: which filter chip is selected
         self.selected = None        # step 8d: the item whose detail panel is open, or None
+        self.pending_rows = None    # step 8e: rows read by the import preview, waiting for "Import"
 
         # Window settings. The two themes are colour sets from theme.py; theme_mode picks one.
         page.title = "ProXgress"
@@ -292,13 +333,17 @@ class ProXgressApp:
         # The parts every dashboard has: name, summary line, overall bar. Kept in a list so
         # both set_content calls below can use them (*top unpacks it).
         top = [
-            ft.Text(self.project.name, size=28, weight=ft.FontWeight.BOLD),
+            # The name on the left, the Import PDF button (step 8e) on the right. wrap=True:
+            # on a narrow (phone) screen the button drops onto its own line instead of squashing.
+            ft.Row([ft.Text(self.project.name, size=28, weight=ft.FontWeight.BOLD),
+                    ft.OutlinedButton("Import PDF", icon=ft.Icons.UPLOAD_FILE, on_click=self.import_dialog)],
+                   alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True),
             ft.Text(ui.project_summary(self.project)),
             ft.ProgressBar(value=percent / 100, color=theme.status_color(percent), bar_height=12,
                            border_radius=6),
         ]
         if not progress:                       # no items: no cards or charts to draw
-            self.set_content(*top, ft.Text("No items yet. Add some in the terminal app, or import a PDF."))
+            self.set_content(*top, ft.Text("No items yet. Click Import PDF to read them from a drawing set."))
             return
         self.set_content(
             *top,
@@ -645,6 +690,135 @@ class ProXgressApp:
         self.save()
         self.show_detail()
         self.refresh_items()
+
+    # ---------- Import from a PDF (step 8e) ----------
+    def import_dialog(self, e):
+        """The Import PDF button's handler: open the pop-up that asks for the file and pages."""
+        self.path_field = ft.TextField(label="Drawing PDF", hint_text="Click Browse, or paste the file's path",
+                                       expand=True)
+        self.browse_button = ft.OutlinedButton("Browse", icon=ft.Icons.FOLDER_OPEN, on_click=self.browse_pdf)
+        self.pages_field = ft.TextField(label="Schedule pages", hint_text="e.g. 73-90",
+                                        helper="Only the riser schedule sheets. Blank = every page (very slow).",
+                                        on_submit=self.read_pdf)
+        self.import_message = ft.Text()        # errors, or "Reading the PDF..."
+        self.import_ring = ft.ProgressRing(width=20, height=20, visible=False)   # a spinner
+        self.cancel_button = ft.TextButton("Cancel", on_click=self.close_import)
+        self.read_button = ft.FilledButton("Read PDF", icon=ft.Icons.SEARCH, on_click=self.read_pdf)
+        # modal=True: clicking outside the pop-up doesn't close it (it could be mid-read).
+        self.import_box = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Import from a drawing PDF"),
+            content=ft.Column([ft.Row([self.path_field, self.browse_button]),
+                               self.pages_field,
+                               ft.Row([self.import_ring, self.import_message])],
+                              tight=True, width=480, spacing=16),
+            actions=[self.cancel_button, self.read_button],
+        )
+        self.page.show_dialog(self.import_box)
+
+    async def browse_pdf(self, e):
+        """Open the computer's own "choose a file" window, and put the chosen file's path in
+        the box. async + await: the app waits for you to pick, without freezing the window.
+        (On Linux this needs the zenity program, which Raspberry Pi OS has.)"""
+        files = await ft.FilePicker().pick_files(dialog_title="Choose the drawing PDF",
+                                                 file_type=ft.FilePickerFileType.CUSTOM,
+                                                 allowed_extensions=["pdf"])
+        if files:                              # an empty list = the window was cancelled
+            self.path_field.value = files[0].path
+            self.page.update()
+
+    def set_reading(self, reading):
+        """While the PDF is being read: spinner on, everything that could interfere greyed out."""
+        self.import_ring.visible = reading
+        for control in (self.path_field, self.browse_button, self.pages_field,
+                        self.cancel_button, self.read_button):
+            control.disabled = reading
+
+    async def read_pdf(self, e):
+        """The Read PDF button's handler. Runs your preview_import in a thread (see IMPORTING A
+        PDF at the top of the file), then shows its report, or the error if it raised one."""
+        self.set_reading(True)
+        self.import_message.value = "Reading the PDF... this can take a minute or two."
+        self.import_message.color = None
+        self.page.update()                     # show the spinner BEFORE the slow part starts
+        try:
+            rows, report = await asyncio.to_thread(
+                self.preview_import, self.path_field.value or "", self.pages_field.value or "")
+        except (FileNotFoundError, ValueError) as err:     # the mistakes preview_import expects
+            message = str(err)
+        except Exception as err:                           # anything else: not a readable PDF
+            message = f"Couldn't read that file as a PDF ({type(err).__name__})."
+        else:                                  # no exception: show the preview
+            self.pending_rows = rows
+            self.show_import_preview(report)
+            return
+        self.set_reading(False)
+        self.import_message.value = message
+        self.import_message.color = ft.Colors.ERROR
+        self.page.update()
+
+    def show_import_preview(self, report):
+        """Swap the pop-up's contents for the preview report, with Import / Cancel buttons."""
+        lines = [ft.Text(line, size=13) for line in importer.format_report(report)]
+        total = added_total(report)
+        if total == 0:
+            note = ft.Text("Nothing new to import.", weight=ft.FontWeight.BOLD)
+            actions = [ft.FilledButton("Close", on_click=self.close_import)]
+        else:
+            note = ft.Text("Nothing has changed yet. Import to add these to the project.",
+                           weight=ft.FontWeight.BOLD)
+            actions = [ft.TextButton("Cancel", on_click=self.close_import),
+                       ft.FilledButton(f"Import {total} items", icon=ft.Icons.DOWNLOAD_DONE,
+                                       on_click=self.apply_import)]
+        self.import_box.title = ft.Text("Import preview")
+        # The list of devices without a door can be long: this part scrolls, the note doesn't.
+        self.import_box.content = ft.Column(
+            [note, ft.Column(lines, spacing=2, scroll=ft.ScrollMode.AUTO, height=300)],
+            tight=True, width=480, spacing=12)
+        self.import_box.actions = actions
+        self.page.update()
+
+    def close_import(self, e):
+        self.pending_rows = None               # forget the preview's rows
+        self.page.pop_dialog()
+
+    def preview_import(self, path, page_text):
+        """STEP 8e. Read the PDF and try the import on a COPY of the project. Return a tuple:
+        (rows, report). The real project must not change.
+
+        This is the first half of main.py's import_pdf, without the input() and print():
+        the pop-up already has what the user typed, and read_pdf shows the report.
+            1. Tidy the path: strip spaces AND quote marks from both ends (a path pasted
+               from a file manager often comes wrapped in quotes):  .strip().strip("'\\"")
+            2. If the path is now empty, raise ValueError("Choose a PDF file first.")
+            3. pages = importer.parse_page_range(page_text)
+            4. rows = importer.read_pdf_rows(path, pages)
+            5. The copy:  preview = Project.from_dict(self.project.to_dict())
+               report = importer.import_rows(preview, rows)
+            6. return rows, report
+
+        Don't catch any errors here: read_pdf catches FileNotFoundError and ValueError and
+        shows the message in red in the pop-up. That's why step 2 RAISES rather than returning.
+        """
+        pass
+
+    def apply_import(self, e):
+        """STEP 8e. The "Import N items" button's handler: do the import for real.
+        The rows are in self.pending_rows (read_pdf kept them from the preview).
+
+        The four steps from CHANGING DATA, plus closing the pop-up:
+            1. importer.import_rows(self.project, self.pending_rows)
+               (keep what it returns: report = ...)
+            2. self.save()
+            3. self.close_import(None)     (closes the pop-up and forgets the rows)
+            4. self.show_dashboard()       (new cards and bars; it calls page.update())
+        Then say what happened at the bottom of the window. A SnackBar is a short message
+        that slides up and disappears by itself:
+            5. self.page.show_dialog(ft.SnackBar(ft.Text(f"Imported {...} items.")))
+               with added_total(report) in the {...}
+        """
+        pass
+
 
 def main(page):
     # Flet calls this once the window is open, handing it the page. From here on, nothing

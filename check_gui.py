@@ -360,6 +360,147 @@ try:
         return app.selected, app.detail.visible, [tile.selected for tile in app.item_list.controls]
     check("closing the panel hides it and un-highlights the row", closed, (None, False, [False] * 4))
 
+    print("\n--- 8e: added_total ---")
+    check("adds the three ..._added numbers",
+          lambda: gui.added_total({"doors_added": 3, "devices_added": 7, "cameras_added": 2,
+                                   "duplicates": ["AC-017"], "not_on_a_door": ["X"], "ignored": 4}), 12)
+    check("nothing added -> 0",
+          lambda: gui.added_total({"doors_added": 0, "devices_added": 0, "cameras_added": 0,
+                                   "duplicates": ["AC-017", "0101"], "not_on_a_door": [], "ignored": 9}), 0)
+
+    # A made-up 2-page drawing: page 1 has door D101 with a reader, an iris reader and a
+    # door contact, plus a loose power-fail point; page 2 has one camera.
+    import asyncio
+    from fake_pdf import make_test_pdf
+    from proxgress import importer
+    HEADER = ["SYSTEM", "BLDG", "HEAD END", "LISC LOC", "PANEL LOC", "DOOR #", "DEVICE TYPE",
+              "DOOR TYPE", "DEVICE ID", "CABLE TYPE", "DETAIL SHEET", "DETAIL #", "NOTES", ""]
+    PAGE_1 = [HEADER,
+              ["ACCESS CONTROL", "TST1", "MDF", "MDF.E1", "IDF2", "D101", "CARD READER", "X1", "017",
+               "2C", "Z-9", "1", "", ""],
+              ["ACCESS CONTROL", "TST1", "MDF", "MDF.E1", "IDF2", "D101", "IRIS READER", "X2", "018",
+               "2D", "Z-9", "2", "", ""],
+              ["ALARM", "TST1", "MDF", "MDF.E1", "IDF2", "LNL-1100-1", "D101", "DOOR CONTACT", "X",
+               "004", "C", "Z-9", "4", ""],
+              ["ALARM", "TST1", "MDF", "MDF.E1", "IDF2", "LNL-1100-1", "N/A", "POWER FAIL", "X",
+               "050", "C", "Z-9", "6", ""]]
+    PAGE_2 = [HEADER,
+              ["VIDEO", "TST1", "NVR1", "1", "IDF2", "SW-IDF2-01", "DOME", "0101", "J", "Z-9", "7",
+               "9' - 6\"", "", ""]]
+    PDF = TEMP / "drawing.pdf"
+    make_test_pdf(PDF, [PAGE_1, PAGE_2])
+
+    def alpha_app():
+        app, page = make_app()
+        app.open_project("ALPHA")              # doors 1 and 2, nothing from the drawing yet
+        return app, page
+
+    def counts(report):
+        return (report["doors_added"], report["devices_added"], report["cameras_added"])
+
+    print("\n--- 8e: preview_import ---")
+
+    def previewed():
+        app, page = alpha_app()
+        rows, report = app.preview_import(str(PDF), "")
+        return len(rows), counts(report)
+    check("reads every page: 5 rows -> 1 door, 4 devices, 1 camera", previewed, (5, (1, 4, 1)))
+
+    def one_page():
+        app, page = alpha_app()
+        rows, report = app.preview_import(str(PDF), "2")
+        return len(rows), counts(report)
+    check("only page 2 -> just the camera", one_page, (1, (0, 0, 1)))
+
+    def untouched():
+        app, page = alpha_app()
+        app.preview_import(str(PDF), "")
+        on_disk = storage.load_project("ALPHA", TEMP)
+        return len(app.project.all_items()), len(on_disk.all_items())
+    check("the real project isn't changed (in memory or on disk)", untouched, (2, 2))
+
+    def quoted():
+        app, page = alpha_app()
+        rows, report = app.preview_import(f"  '{PDF}' ", "1-2")
+        return counts(report)
+    check("a path in quotes, with spaces round it, still works", quoted, (1, 4, 1))
+
+    def raises(path, page_text):
+        def run():
+            app, page = alpha_app()
+            try:
+                app.preview_import(path, page_text)
+            except (ValueError, FileNotFoundError) as err:
+                return type(err).__name__, str(err)
+            return "no error raised"
+        return run
+    check("blank path -> ValueError", raises("  ", ""), ("ValueError", "Choose a PDF file first."))
+    check("missing file -> FileNotFoundError",
+          lambda: raises(str(TEMP / "nope.pdf"), "")()[0], "FileNotFoundError")
+    check("bad page range -> ValueError", raises(str(PDF), "abc"), ("ValueError", "bad page range: abc"))
+    check("page past the end -> ValueError",
+          raises(str(PDF), "5"), ("ValueError", "no page 5: the PDF has 2 pages"))
+
+    print("\n--- 8e: the import pop-up (read_pdf, written for you, uses your preview_import) ---")
+
+    def read(app, path, page_text=""):
+        """Open the pop-up, fill it in and click Read PDF, as a user would."""
+        app.import_dialog(None)
+        app.path_field.value = path
+        app.pages_field.value = page_text
+        asyncio.run(app.read_pdf(None))
+
+    def preview_shown():
+        app, page = alpha_app()
+        read(app, str(PDF))
+        box = page.dialogs[-1]
+        return box.title.value, box.actions[-1].content, len(app.pending_rows)
+    check("Read PDF -> preview, Import 6 items, rows kept", preview_shown, ("Import preview", "Import 6 items", 5))
+
+    def error_shown():
+        app, page = alpha_app()
+        read(app, "")
+        return app.import_message.value, app.import_ring.visible, app.read_button.disabled
+    check("blank path -> red message in the pop-up, buttons back on", error_shown,
+          ("Choose a PDF file first.", False, False))
+
+    def cancelled():
+        app, page = alpha_app()
+        read(app, str(PDF))
+        page.dialogs[-1].actions[0].on_click(None)          # click Cancel
+        return len(page.dialogs), app.pending_rows, len(storage.load_project("ALPHA", TEMP).all_items())
+    check("Cancel -> pop-up closes, nothing imported", cancelled, (0, None, 2))
+
+    print("\n--- 8e: apply_import ---")
+
+    def applied():
+        app, page = alpha_app()
+        read(app, str(PDF))
+        page.dialogs[-1].actions[-1].on_click(None)         # click Import 6 items
+        on_disk = storage.load_project("ALPHA", TEMP)
+        return (len(app.project.all_items()), len(on_disk.all_items()), sorted(on_disk.doors),
+                app.pending_rows)
+    check("Import: added to the project AND saved; rows forgotten", applied, (8, 8, ["1", "2", "D101"], None))
+
+    def after_import():
+        app, page = alpha_app()
+        read(app, str(PDF))
+        page.dialogs[-1].actions[-1].on_click(None)
+        return [type(d).__name__ for d in page.dialogs], page.dialogs[-1].content.value, shown(app)[1].value
+    check("pop-up closed, 'Imported 6 items.' message, dashboard redrawn", after_import,
+          (["SnackBar"], "Imported 6 items.", "ALPHA: 1 of 8 complete (12.5%)"))
+
+    def twice():
+        app, page = alpha_app()
+        read(app, str(PDF))
+        page.dialogs[-1].actions[-1].on_click(None)
+        page.dialogs.clear()                    # the SnackBar goes away by itself
+        read(app, str(PDF))
+        box = page.dialogs[-1]
+        return box.content.controls[0].value, [b.content for b in box.actions]
+    check("the same PDF again -> Nothing new to import, just a Close button", twice,
+          ("Nothing new to import.", ["Close"]))
+
     print("\n--- finished parts (new project, navigation) ---")
 
     def created():

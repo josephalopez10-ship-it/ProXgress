@@ -217,18 +217,29 @@ dark mode, phone layout; made-up data) was approved here:
 
 Structure: a ProXgressApp class with a NavigationRail:
   Projects   project cards; click to open; "new project" dialog
-  Dashboard  a progress card per kind + stage breakdown bars
+  Dashboard  a progress card per kind + stage breakdown bars; Import PDF button
   Items      search box, filter chips (all/doors/devices/cameras),
              list capped at 200 rows, click a row to open the detail panel
   Detail     item info, stage list, Next stage / Back one stage, notes;
              saves after every change
+  Import     pop-up: file (Browse... or paste a path) + schedule pages ->
+             Read PDF -> preview report on a COPY -> "Import N items" -> saves.
+             The PDF is read in a separate thread (asyncio.to_thread) so the
+             window keeps responding; a spinner shows meanwhile.
+             Browse uses Flet's FilePicker; on Linux that needs zenity
+             (installed on Raspberry Pi OS). In a browser (the planned web
+             version) FilePicker gives no file path, so import there will need
+             an upload instead.
 
 GUI build steps:
   8a  Projects page, theme toggle, open project ............ done
   8b  Dashboard (kind_card, stage_row, stages_card) ......... done
   8c  Items page (search, filter chips, item_tile) .......... done
   8d  Detail panel (stage_step, next_stage, back_stage) ..... done
-  Next: add/edit items, PDF import and CSV export in the GUI
+  8e  PDF import (added_total, preview_import, apply_import)  in progress
+  Next: CSV export, then add/edit items in the GUI
+  Also needed: phone-sized layout (the rail is always shown and the
+  detail panel is a fixed 360 px beside the list; neither fits a phone)
 
 
 -------------------------------------------------------------------------------
@@ -237,7 +248,7 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-12:
+Status on 2026-12-12 (after setting up step 8e):
   check_models.py    65 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
@@ -246,8 +257,9 @@ Status on 2026-12-12:
   check_reports.py   46 pass
   check_loose.py     35 pass
   check_cad.py       34 pass
-  check_gui.py       60 pass   (no window opens)
-  Total: 406 pass, 0 fail.
+  check_gui.py       62 pass, 14 fail  (no window opens; the 14 are the
+                                       step 8e checks waiting for Joseph's code)
+  Total: 408 pass, 14 fail (422 checks).
 
 
 -------------------------------------------------------------------------------
@@ -263,6 +275,10 @@ Status on 2026-12-12:
 2026-12-11  Step 8a-8c GUI: projects, dashboard, items list; 8d started
 2026-12-12  Step 8d detail panel finished (stage list, Next stage / Back one
             stage); all 406 checks pass. PROXGRESS_INFO.txt written.
+            Moved to a Raspberry Pi 5 (aarch64, Python 3.13); new venv, all
+            checks still pass there.
+            Step 8e set up: PDF import in the GUI (pop-up, preview, threaded
+            read, 16 new checks).
 
 
 -------------------------------------------------------------------------------
@@ -294,7 +310,9 @@ Drawings and job data describe client security systems.
 -------------------------------------------------------------------------------
 14. KNOWN GAPS / IDEAS
 -------------------------------------------------------------------------------
-  - Finish the GUI: add/edit items, PDF import, CSV export.
+  - Finish the GUI: PDF import (step 8e, in progress), CSV export, add/edit
+    items.
+  - Phone-sized GUI layout (see section 9).
   - Import should check rows and flag odd ones (see section 7).
   - Show full device/camera names from the legend sheet (optional).
   - Local web version for phone use on site; online version later.
