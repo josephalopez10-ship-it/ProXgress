@@ -37,6 +37,8 @@ class FakePage:
         self.controls = []
         self.dialogs = []
         self.updates = 0
+        self.width = None                  # step 8j: like Flet before the window has a size
+        self.navigation_bar = self.appbar = self.on_resize = None
 
     def add(self, *controls):
         self.controls.extend(controls)
@@ -1240,6 +1242,117 @@ try:
         return storage.load_project("SITE", TEMP).doors["2"].stage_name()
     check("deleting the constrained device -> door Complete (its other device is)", deleted_constrained_device,
           "Complete")
+
+    print("\n--- 8j: is_phone ---")
+    check("a phone (390 px) -> True", lambda: gui.is_phone(390), True)
+    check("a laptop (1280 px) -> False", lambda: gui.is_phone(1280), False)
+    check("exactly PHONE_WIDTH is wide, one less is a phone",
+          lambda: (gui.is_phone(gui.PHONE_WIDTH), gui.is_phone(gui.PHONE_WIDTH - 1)), (False, True))
+    check("no size yet (None) -> False, no crash", lambda: gui.is_phone(None), False)
+
+    print("\n--- 8j: on_resize ---")
+
+    def resized(app, page, width):
+        """What Flet does when the window changes size: a new page.width, then on_resize."""
+        page.width = width
+        app.on_resize(None)
+
+    def frame(app, page):
+        """Which menus are showing, and where the moon button is."""
+        return (app.phone, app.rail.visible, page.navigation_bar is app.nav_bar, page.appbar is app.app_bar,
+                app.app_bar.actions == [app.theme_button], app.rail.trailing is app.theme_button)
+
+    def to_phone():
+        app, page = items_page()
+        resized(app, page, 390)
+        return frame(app, page)
+    check("narrow -> phone layout: bottom bar and top bar, no rail, moon in the top bar", to_phone,
+          (True, False, True, True, True, False))
+
+    def back_to_wide():
+        app, page = items_page()
+        resized(app, page, 390)
+        resized(app, page, 1280)
+        return frame(app, page)
+    check("wide again -> the rail is back (with the moon), the bars are gone", back_to_wide,
+          (False, True, False, False, False, True))
+
+    def only_on_change():
+        app, page = items_page()
+        resized(app, page, 1280)                       # still wide: nothing to do
+        before = page.updates
+        resized(app, page, 1100)                       # still wide
+        wide_redraws = page.updates - before
+        resized(app, page, 390)                        # crosses into phone: redraw
+        return wide_redraws, page.updates > before
+    check("only a CHANGE of layout redraws (dragging a wide window doesn't)", only_on_change, (0, True))
+
+    def stays_on_page():
+        app, page = items_page()                       # on the Items page
+        resized(app, page, 390)
+        return app.rail.selected_index, app.nav_bar.selected_index, hasattr(app, "item_list") and \
+            app.item_list in app.content.content.controls[-1].controls
+    check("you stay on the page you were on, redrawn to fit", stays_on_page, (2, 2, True))
+
+    def opens_narrow():
+        page = FakePage()
+        page.width = 390                               # e.g. opened on a phone
+        app = gui.ProXgressApp(page, folder=TEMP)
+        return app.phone, page.navigation_bar is app.nav_bar
+    check("an app that OPENS narrow starts in the phone layout", opens_narrow, (True, True))
+
+    print("\n--- 8j: the bottom bar (written for you) ---")
+
+    def bottom_bar_clicked():
+        app, page = make_app()
+        app.open_project("ALPHA")
+        app.nav_bar.selected_index = 2                 # what tapping Items does to the bar
+        app.on_nav_change(FakeEvent(app.nav_bar))
+        return app.rail.selected_index, shown(app)[0].controls[0].value
+    check("tapping Items on the bottom bar opens Items (and the rail agrees)", bottom_bar_clicked, (2, "Items"))
+    check("go_to sets the bottom bar too",
+          lambda: (lambda a: (a.go_to(1), a.nav_bar.selected_index)[1])(make_app()[0]), 1)
+
+    def narrow_popup():
+        app, page = items_page()
+        resized(app, page, 390)
+        open_item(app, "CAM-1")
+        bin_button(app).on_click(None)
+        return page.dialogs[-1].content.width
+    check("pop-ups fit a phone (narrower than the screen)", narrow_popup, 390 - 96)
+
+    print("\n--- 8j: fit_items_page ---")
+
+    def items_layout(app):
+        return (app.list_tools.visible, app.item_list.visible, app.detail.visible,
+                app.detail.width, bool(app.detail.expand))
+
+    def phone_items(*clicks):
+        app, page = items_page()
+        resized(app, page, 390)
+        for click in clicks:
+            click(app)
+        return items_layout(app)
+    check("phone, nothing open: the list only", phone_items, (True, True, False, 360, False))
+    check("phone, a row tapped: the panel only, full width",
+          lambda: phone_items(lambda a: row_for(a, "2").on_click(None)), (False, False, True, None, True))
+    check("phone, panel closed (X): the list is back",
+          lambda: phone_items(lambda a: row_for(a, "2").on_click(None), lambda a: a.close_detail(None)),
+          (True, True, False, 360, False))
+    check("phone, a door's device opened from its panel: still the panel only",
+          lambda: phone_items(lambda a: open_item(a, "RDR-2")), (False, False, True, None, True))
+
+    def turned_sideways():
+        app, page = items_page()
+        resized(app, page, 390)
+        row_for(app, "2").on_click(None)
+        resized(app, page, 900)                        # the phone turned sideways: wide enough
+        return items_layout(app), app.selected.item_id
+    check("panel open, then wide: list and panel side by side again, same item open", turned_sideways,
+          ((True, True, True, 360, False), "2"))
+    check("wide, a row clicked: unchanged from before step 8j",
+          lambda: (lambda a: (row_for(a, "2").on_click(None), items_layout(a))[1])(items_page()[0]),
+          (True, True, True, 360, False))
 
     print("\n--- finished parts (new project, navigation) ---")
 

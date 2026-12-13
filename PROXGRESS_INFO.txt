@@ -336,11 +336,19 @@ GUI build steps:
           Export's Replace button
         - set a stage directly: click a stage in the panel's stage list
           to jump to it (the terminal's "6 Set stage")
-  8j  Phone-sized layout ........................................ next
+  8j  Phone-sized layout .................................. set up
         - the rail is always shown and the detail panel is a fixed 360 px
           beside the list: neither fits a phone. Navigation that adapts to
           the screen width, the panel full-width on a phone, big touch
           targets (see "Who uses it and where" above)
+        - set up 2026-12-13: below PHONE_WIDTH (700 px) the rail becomes
+          a bottom NavigationBar + top AppBar (moon moves there), the Items
+          page shows the list OR a full-width panel, pop-ups narrow to fit,
+          stage lines get taller. Joseph writes is_phone, on_resize and
+          fit_items_page; Claude wrote apply_layout, dialog_width, the
+          menus and syncing both menus (on_nav_change/go_to). 18 new checks
+          (8 wait on Joseph's functions). A reference answer passed all
+          181 and worked in a real 400 px window (resize to 1200 and back).
   Real-window test (2026-12-12, on the Pi): a driver script opened the real
   window on a made-up project and ran every feature (import, export, add,
   edit, delete, jump to stage + Undo, delete project, dark mode), with

@@ -39,9 +39,9 @@ STEP 8e (done): import from a drawing PDF: added_total, preview_import, apply_im
 STEP 8f (done): export to a CSV file: export_file_name, save_export.
 STEP 8g (done): add an item: add_item_to_project, save_new_item.
 STEP 8h (done): edit an item: edit_item_in_project, save_edit.
-STEP 8i: set a stage directly, delete an item, delete a project. You write
-    jump_to_stage, delete_item_from_project, confirm_delete_item and remove_project, and
-    add a delete button to project_tile (see STAGES, DELETING below, and the last section).
+STEP 8i (done): set a stage directly, delete an item, delete a project.
+STEP 8j: the phone layout. You write is_phone, on_resize and fit_items_page
+    (see PHONE LAYOUT at the end of this docstring).
     Checks: python check_gui.py    (no window opens; it uses a fake page)
     Run the real app: python gui.py
 
@@ -217,6 +217,34 @@ DELETING (step 8i)
     After deleting a project, if it was the OPEN one, the app must forget it: otherwise the
     Dashboard and Items pages would still show a project whose file is gone, and the next
     change would save it all back again.
+
+PHONE LAYOUT (step 8j)
+    The app is used on a laptop AND a phone on site. On a narrow screen the side menu
+    and a 360 px panel beside the list don't fit, so the window changes shape:
+
+        wide (laptop)                            phone (narrower than PHONE_WIDTH)
+        +------+-------------------+------+      +---------------------+
+        | rail |  list             |panel |      | ProXgress   [moon]  |  self.app_bar (top)
+        |      |                   |      |      +---------------------+
+        |      |                   |      |      |  list   OR   panel  |  one at a time,
+        +------+-------------------+------+      |  (the X goes back)  |  full width
+                                                 +---------------------+
+                                                 | Projects Dash Items |  self.nav_bar (bottom)
+                                                 +---------------------+
+
+    NEW IDEA: EVENTS FROM THE WINDOW ITSELF
+    Buttons aren't the only things with handlers. The page has on_resize: Flet calls it
+    every time the window changes size (many times a second while you drag its edge), and
+    page.width is the new width in pixels. On a phone it fires once, when the app opens,
+    and again when the phone is turned sideways.
+
+    Three parts, and who does what:
+        is_phone(width)     you   is this width a phone?          (a plain function: no self)
+        on_resize(e)        you   did the answer CHANGE? then re-arrange and redraw
+        apply_layout()      done  swaps rail <-> bottom bar + top bar, sets the padding
+        fit_items_page()    you   the Items page: list and panel side by side, or one at a time
+    Both menus stay in step (on_nav_change and go_to set both), so turning the phone, or
+    dragging the laptop window narrow, keeps you on the page you were on.
 """
 
 import asyncio
@@ -230,6 +258,26 @@ FILTERS = {"All": "All", "Door": "Doors", "Device": "Loose devices", "Camera": "
            "Not complete": "Not complete", "Constrained": "Constrained"}   # filter key -> the chip's label
 KIND_ICONS = {"Door": ft.Icons.DOOR_FRONT_DOOR, "Device": ft.Icons.SENSORS, "Camera": ft.Icons.VIDEOCAM}
 SHOW_LIMIT = 200    # the most rows the Items page draws at once (a big job has thousands)
+PHONE_WIDTH = 700   # step 8j: a window narrower than this (in pixels) gets the phone layout
+                    # (phones are about 360-430 wide; a small laptop window is still 800+)
+
+
+def is_phone(width):
+    """STEP 8j. True when a window this wide (in pixels) needs the phone layout: narrower
+    than PHONE_WIDTH.
+
+        is_phone(390)    -> True     (a phone held upright)
+        is_phone(1280)   -> False    (a laptop)
+        is_phone(700)    -> False    (exactly PHONE_WIDTH is NOT narrower: wide)
+        is_phone(None)   -> False    (before the window has a size, Flet gives None:
+                                      treat it as wide, the layout the app starts in)
+
+    Like added_total, it's a plain function (no self): it needs nothing from the app,
+    so it can be checked on its own.
+    Hint: None < 700 is an error in Python 3, so check for None FIRST. "is None" is the
+    way to ask, and "and" stops early: in  a and b,  b isn't even looked at when a is False.
+    """
+    return False                       # STEP 8j: replace this line
 
 
 def added_total(report):
@@ -277,6 +325,7 @@ class ProXgressApp:
         self.pending_rows = None    # step 8e: rows read by the import preview, waiting for "Import"
         self.replace_ok = False     # step 8f: True once the "already exists" warning has been shown
         self.add_kind = "Door"      # step 8g: which chip is selected in the Add item pop-up
+        self.phone = False          # step 8j: True while the phone layout is showing
 
         # Window settings. The two themes are colour sets from theme.py; theme_mode picks one.
         page.title = "ProXgress"
@@ -306,11 +355,32 @@ class ProXgressApp:
             ],
             on_change=self.on_nav_change,      # runs when you click an entry
         )
+        # Step 8j: the phone's menus. Built now, but only put on the page by apply_layout
+        # when the window is narrow. The bottom bar has the same three entries as the rail.
+        self.nav_bar = ft.NavigationBar(
+            selected_index=0,
+            destinations=[
+                ft.NavigationBarDestination(icon=ft.Icons.FOLDER_OUTLINED, selected_icon=ft.Icons.FOLDER,
+                                            label="Projects"),
+                ft.NavigationBarDestination(icon=ft.Icons.SPEED_OUTLINED, selected_icon=ft.Icons.SPEED,
+                                            label="Dashboard"),
+                ft.NavigationBarDestination(icon=ft.Icons.LIST_ALT_OUTLINED, selected_icon=ft.Icons.LIST_ALT,
+                                            label="Items"),
+            ],
+            on_change=self.on_nav_change,      # the same handler as the rail
+        )
+        self.app_bar = ft.AppBar(title=theme.logo(), actions=[])   # the logo (+ moon) along the top
         # The big area on the right. Each show_... method swaps what's inside it.
         self.content = ft.Container(expand=True, padding=24)
+        # The thin line between the rail and the content: kept on self so apply_layout can hide it.
+        self.rail_line = ft.VerticalDivider(width=1)
         # Put it all in the window: menu | thin line | content, side by side in a Row.
-        page.add(ft.Row([self.rail, ft.VerticalDivider(width=1), self.content], expand=True))
+        page.add(ft.Row([self.rail, self.rail_line, self.content], expand=True))
         self.show_projects()        # the first page you see
+        # Step 8j: Flet calls on_resize whenever the window changes size. Calling it once
+        # now too picks the right layout if the app OPENS narrow (e.g. on a phone).
+        page.on_resize = self.on_resize
+        self.on_resize(None)
 
     def set_content(self, *controls):
         # Replace what's in the content area with these controls, stacked in a Column that
@@ -319,10 +389,61 @@ class ProXgressApp:
         self.page.update()
 
     def on_nav_change(self, e):
-        # The rail has already updated selected_index when this runs. Use it to pick which
-        # show_ method to call: a list of methods (no brackets), then [index]() calls one.
+        # The menu that was clicked has already updated its selected_index when this runs.
+        # Step 8j: there are two menus now (the rail and the phone's bottom bar), so read
+        # the index from whichever one was clicked (e.control), then set BOTH to it, so
+        # they agree if the layout switches. e is None when called from code (go_to,
+        # on_resize): then the rail's index is the current page.
+        index = e.control.selected_index if e is not None else self.rail.selected_index
+        self.rail.selected_index = self.nav_bar.selected_index = index
+        # Pick which show_ method to call: a list of methods (no brackets), then [index]() calls one.
         pages = [self.show_projects, self.show_dashboard, self.show_items]
-        pages[self.rail.selected_index]()
+        pages[index]()
+
+    # ---------- Phone layout (step 8j) ----------
+    def apply_layout(self):
+        """Switch the window's frame between wide and phone, from self.phone. (Written for you.)
+        Only the frame: the page inside is redrawn by whoever calls this (on_resize)."""
+        phone = self.phone
+        self.rail.visible = not phone          # the side menu only when wide...
+        self.rail_line.visible = not phone
+        # ...the bottom bar and top bar only on a phone. None takes a bar off the page.
+        self.page.navigation_bar = self.nav_bar if phone else None
+        self.page.appbar = self.app_bar if phone else None
+        # A control can only be in ONE place on screen, so the moon/sun button moves:
+        # into the top bar on a phone, back to the bottom of the rail when wide.
+        if phone:
+            self.rail.trailing = None
+            self.app_bar.actions = [self.theme_button]
+        else:
+            self.app_bar.actions = []
+            self.rail.trailing = self.theme_button
+        self.content.padding = 12 if phone else 24     # less empty edge on a small screen
+
+    def dialog_width(self, wanted):
+        """How wide a pop-up's contents can be: wanted, or less on a phone so it fits.
+        (Pop-ups keep about 40 px of margin each side, so leave a bit more than that.)"""
+        if self.phone and self.page.width:
+            return min(wanted, self.page.width - 96)
+        return wanted
+
+    def on_resize(self, e):
+        """STEP 8j. Flet calls this every time the window changes size (and __init__ calls it
+        once, with e = None). Switch layouts when the window crosses PHONE_WIDTH:
+ 
+            1. phone = is_phone(self.page.width)
+            2. if phone is the same as self.phone: return
+                   Why: while a laptop window is being dragged this runs many times a
+                   second. Re-drawing the whole page each time would make dragging jerky,
+                   and most of those calls don't change anything. Only a CHANGE matters.
+            3. self.phone = phone
+            4. self.apply_layout()             (the frame: menus and padding)
+            5. self.on_nav_change(None)        (redraw the page you're on, so it fits too;
+                                                that ends with page.update())
+
+        Hint: you never need e here: the new width is self.page.width.
+        """
+        pass                               # STEP 8j: replace this line
 
     def toggle_theme(self, e):
         """STEP 8a. The handler for the moon/sun button. Flip between light and dark:
@@ -440,9 +561,9 @@ class ProXgressApp:
                          ft.OutlinedButton("Go to Projects", icon=ft.Icons.FOLDER, on_click=lambda e: self.go_to(0)))
 
     def go_to(self, index):
-        # Switch pages from code, as if that rail entry had been clicked.
-        self.rail.selected_index = index
-        self.on_nav_change(None)
+        # Switch pages from code, as if that menu entry had been clicked.
+        self.rail.selected_index = index       # on_nav_change(None) reads the rail, and sets
+        self.on_nav_change(None)               # the bottom bar to match (step 8j)
 
     def show_dashboard(self):
         if self.project is None:
@@ -559,6 +680,9 @@ class ProXgressApp:
         )
         self.chips = ft.Row([self.filter_chip(key) for key in FILTERS], wrap=True, spacing=8)
         self.count_text = ft.Text()                            # filled in by refresh_items
+        # Step 8j: the search box, chips and count in one Column, so fit_items_page can hide
+        # all three at once (on a phone, while the panel is open).
+        self.list_tools = ft.Column([self.search_field, self.chips, self.count_text], spacing=12)
         self.item_list = ft.ListView(spacing=2, expand=True)   # empty for now: refresh_items fills it
         # Step 8d: the detail panel, on the right of the list. visible=False hides it until
         # an item is clicked; show_detail fills it and shows it.
@@ -571,7 +695,7 @@ class ProXgressApp:
             [ft.Row([ft.Text("Items", size=28, weight=ft.FontWeight.BOLD),
                      ft.FilledButton("Add item", icon=ft.Icons.ADD, on_click=self.add_dialog)],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-             self.search_field, self.chips, self.count_text,
+             self.list_tools,
              # list | panel, side by side. expand=True on the Row gives it all the height left.
              ft.Row([self.item_list, self.detail], expand=True,
                     vertical_alignment=ft.CrossAxisAlignment.START, spacing=16)],
@@ -719,6 +843,7 @@ class ProXgressApp:
         item = self.selected
         if item is None:
             self.detail.visible = False
+            self.fit_items_page()              # step 8j: on a phone, the list comes back
             return
         kind = ui.item_kind(item)
 
@@ -734,7 +859,8 @@ class ProXgressApp:
         # index=index in the lambda: each line remembers ITS OWN index. Without it, every
         # lambda would see index as it is when the loop has finished: the last stage.
         steps = [ft.Container(self.stage_step(index, stage), border_radius=8, ink=True,
-                              padding=ft.Padding.symmetric(vertical=4, horizontal=6),
+                              # step 8j: taller lines on a phone, so a finger hits the right one
+                              padding=ft.Padding.symmetric(vertical=12 if self.phone else 4, horizontal=6),
                               tooltip=f"Set to {stage}",
                               on_click=lambda e, index=index: self.jump_to_stage(index))
                  for index, stage in enumerate(item.STAGES)]
@@ -800,6 +926,36 @@ class ProXgressApp:
                     ft.IconButton(ft.Icons.SEND, tooltip="Add note", on_click=self.add_note)]),
         ], spacing=8, scroll=ft.ScrollMode.AUTO)   # the panel scrolls on its own if it's long
         self.detail.visible = True
+        self.fit_items_page()                  # step 8j: on a phone, the panel takes the whole page
+
+    def fit_items_page(self):
+        """STEP 8j. Arrange the Items page for the screen. show_detail calls this every time
+        it opens, changes or closes the panel, after it has set self.detail.visible.
+
+        Four controls to set:
+            self.list_tools     the search box, filter chips and count   (.visible)
+            self.item_list      the rows                                 (.visible)
+            self.detail         the panel           (.visible, .width, .expand)
+
+            wide (not self.phone)       everything as it was before step 8j:
+                list_tools and item_list visible
+                detail.width = 360, detail.expand = False
+                detail.visible: leave it alone (show_detail has set it already)
+
+            phone, no item open         the list only (detail is already hidden)
+                list_tools and item_list visible
+
+            phone, an item open         the panel only, the whole width
+                list_tools and item_list hidden
+                detail.width = None (no fixed width), detail.expand = True
+
+        Notice the list parts are hidden in only ONE of the three cases: phone AND an item
+        open. So each .visible can be ONE line: visible = not (that case).
+        "An item is open" is  self.selected is not None.
+        Hint: put the case in a variable first, e.g.  panel_only = self.phone and ...
+        For the panel's size, an if / else on that same variable is the clearest.
+        """
+        pass                               # STEP 8j: replace this line
 
     def device_tile(self, device):
         """(2026-12-13) One device in its door's panel. Click it to open the device; the
@@ -937,7 +1093,7 @@ class ProXgressApp:
             content=ft.Column([ft.Row([self.path_field, self.browse_button]),
                                self.pages_field,
                                ft.Row([self.import_ring, self.import_message])],
-                              tight=True, width=480, spacing=16),
+                              tight=True, width=self.dialog_width(480), spacing=16),
             actions=[self.cancel_button, self.read_button],
         )
         self.page.show_dialog(self.import_box)
@@ -1004,7 +1160,7 @@ class ProXgressApp:
         # Its height fits the lines (about 20 px each), up to 300 px; past that it scrolls.
         self.import_box.content = ft.Column(
             [note, ft.Column(lines, spacing=2, scroll=ft.ScrollMode.AUTO, height=min(300, 20 * len(lines)))],
-            tight=True, width=480, spacing=12)
+            tight=True, width=self.dialog_width(480), spacing=12)
         self.import_box.actions = actions
         self.page.update()
 
@@ -1079,7 +1235,7 @@ class ProXgressApp:
                 ft.Text("It's client data: keep it to the job, like the drawings.", size=12, italic=True),
                 self.export_field,
                 self.export_message,
-            ], tight=True, width=480, spacing=12),
+            ], tight=True, width=self.dialog_width(480), spacing=12),
             actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()), self.export_button],
         ))
 
@@ -1155,7 +1311,7 @@ class ProXgressApp:
             title=ft.Text("Add an item"),
             scrollable=True,       # scrolls only if it doesn't fit (a small phone screen)
             content=ft.Column([self.add_chips, *self.add_fields.values(), self.add_message],
-                              tight=True, width=420, spacing=12),
+                              tight=True, width=self.dialog_width(420), spacing=12),
             actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()),
                      ft.FilledButton("Add", icon=ft.Icons.ADD, on_click=self.save_new_item)],
         ))
@@ -1312,7 +1468,7 @@ class ProXgressApp:
             title=ft.Text(f"Edit {kind.lower()} {item.name}"),
             scrollable=True,       # scrolls only if it doesn't fit (a small phone screen)
             content=ft.Column([*self.edit_fields.values(), *notes, self.edit_message],
-                              tight=True, width=420, spacing=12),
+                              tight=True, width=self.dialog_width(420), spacing=12),
             actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()),
                      ft.FilledButton("Save", icon=ft.Icons.SAVE, on_click=self.save_edit)],
         ))
@@ -1445,7 +1601,7 @@ class ProXgressApp:
         lines.append(ft.Text("This can't be undone.", italic=True))
         self.page.show_dialog(ft.AlertDialog(
             title=ft.Text("Delete"),
-            content=ft.Column(lines, tight=True, width=420, spacing=8),
+            content=ft.Column(lines, tight=True, width=self.dialog_width(420), spacing=8),
             actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()),
                      ft.FilledButton("Delete", icon=ft.Icons.DELETE,
                                      style=ft.ButtonStyle(bgcolor=ft.Colors.ERROR, color=ft.Colors.ON_ERROR),
@@ -1512,7 +1668,7 @@ class ProXgressApp:
                         "deleted. Exports already made are kept."),
                 ft.Text("(The last backup, the .bak file in the data folder, is kept too.)", size=12, italic=True),
                 self.confirm_field,
-            ], tight=True, width=420, spacing=12),
+            ], tight=True, width=self.dialog_width(420), spacing=12),
             actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()), delete_button],
         ))
 
