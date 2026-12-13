@@ -263,8 +263,24 @@ GUI build steps:
   8f  CSV export (export_file_name, save_export) ............. done
   8g  Add an item (add_item_to_project, save_new_item) ........ done
   8h  Edit an item (edit_item_in_project, save_edit) .......... in progress
-  Also needed: phone-sized layout (the rail is always shown and the
-  detail panel is a fixed 360 px beside the list; neither fits a phone)
+
+  Plan to finish the GUI (agreed 2026-12-12):
+  8i  Delete and set stage ...................................... planned
+        - delete an item (from the detail panel) and delete a project
+          (from the Projects page), each with an "are you sure?" like
+          Export's Replace button
+        - set a stage directly: click a stage in the panel's stage list
+          to jump to it (the terminal's "6 Set stage")
+  8j  Phone-sized layout ........................................ planned
+        - the rail is always shown and the detail panel is a fixed 360 px
+          beside the list: neither fits a phone. Navigation that adapts to
+          the screen width, the panel full-width on a phone, big touch
+          targets (see "Who uses it and where" above)
+  Along the way: run python gui.py on the Pi to try 8e-8h in a real window
+  (so far they've only run against the checks' fake page).
+  Then the GUI does everything the terminal app does. NOT part of
+  "finished": the web version, import row checking, bulk stage updates,
+  and the two model fixes in section 14.
 
 
 -------------------------------------------------------------------------------
@@ -343,8 +359,9 @@ Drawings and job data describe client security systems.
 -------------------------------------------------------------------------------
 14. KNOWN GAPS / IDEAS
 -------------------------------------------------------------------------------
-  - Finish the GUI: edit items (step 8h, in progress);
-    still terminal-only after that: delete item, set stage directly.
+  - Finish the GUI: edit items (8h, in progress), then delete item /
+    delete project / set stage (8i), then the phone layout (8j). See the
+    plan in section 9.
   - Device IDs can repeat in the terminal app: Project.add_device only
     checks LOOSE devices and Door.add_device checks nothing, so main.py's
     Add device (and Edit item renames) can make two devices with one ID on
@@ -358,7 +375,6 @@ Drawings and job data describe client security systems.
   - Try steps 8e-8g (import, export, add item) in the real window on the
     Pi (Browse uses zenity; the checks use a fake page, so the window
     itself is untested).
-  - Phone-sized GUI layout (see section 9).
   - Import should check rows and flag odd ones (see section 7).
   - Show full device/camera names from the legend sheet (optional).
   - Local web version for phone use on site; online version later.

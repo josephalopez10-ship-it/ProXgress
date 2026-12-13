@@ -1211,7 +1211,33 @@ class ProXgressApp:
         Nothing to return. isinstance(item, Door) etc. picks the kind, as in main.py's
         edit_item (Door, Device and Camera are already imported at the top of this file).
         """
-        pass
+        new_id = values["id"]
+        if not new_id:
+            raise ValueError("ID can't be empty")
+        if new_id != item.item_id:
+            if isinstance(item, Door):
+                self.project.rename_door(item.item_id, new_id)
+            elif isinstance(item, Camera):
+                self.project.rename_camera(item.item_id, new_id)
+            else:
+                if new_id in self.device_ids():
+                    raise ValueError(f"device {new_id} already exists")
+                if item.door is None:
+                    self.project.rename_device(item.item_id, new_id)
+                else:
+                    item.item_id = new_id
+        if isinstance(item, Door):
+            item.location = values["location"]
+            item.cad_id = values["cad_id"]
+        elif isinstance(item, Camera):
+            item.camera_type = values["type"]
+            item.location = values["location"]
+            item.switch = values["switch"]
+            item.mount_height = values["mount_height"]
+        else:
+            item.device_type = values["type"]
+            if item.door is None:
+                item.location = values["location"]
 
     def save_edit(self, e):
         """STEP 8h. The Save button's handler (and Enter in any box). Like save_new_item:
