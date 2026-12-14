@@ -124,7 +124,7 @@ def week_start(day):
 
     Hint: one line. weekday() is also how many days you are PAST Monday.
     """
-    return day  # STEP 9d: replace this line
+    return day - timedelta(days=day.weekday())
 
 
 def completed_between(items, start, end):
@@ -139,7 +139,7 @@ def completed_between(items, start, end):
     Hint: a list comprehension with an if, like items_of_kind. Call completed_on() once per
     item if you can (a for loop with a variable is fine too).
     """
-    return []  # STEP 9e: replace this line
+    return [item for item in items if item.completed_on() and start <= item.completed_on() <= end]
 
 
 def item_row(item):

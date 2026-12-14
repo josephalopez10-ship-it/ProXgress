@@ -221,7 +221,7 @@ class InstallItem:
         Hint: one line. self.history.append([..., ...]), using today() (not date.today():
         the checks fake today()) and a method you wrote back in step 1.
         """
-        pass  # STEP 9a: replace this line
+        self.history.append([today().isoformat(), self.stage_name()])
 
     def completed_on(self):
         """STEP 9c. The DATE this item was completed, or None.
@@ -237,7 +237,9 @@ class InstallItem:
         date.fromisoformat(text) turns the text back into a date.
         An empty list counts as False in an if, like an empty string.
         """
-        return None  # STEP 9c: replace this line
+        if not self.is_complete() or not self.history:
+            return None
+        return date.fromisoformat(self.history[-1][0])
 
     def stage_changed(self):
         """Called after every stage change. Nothing to do for most items; Device overrides it.
@@ -321,10 +323,8 @@ class InstallItem:
             "item_id": self.item_id,
             "location": self.location,
             "stage": self.stage_name(),
-            "notes": list(self.notes)
-            # STEP 9b: also save "history". A COPY again, and a copy of EACH entry too
-            # (each one is a list): [list(entry) for entry in self.history]
-            # (Don't forget the comma at the end of the line above.)
+            "notes": list(self.notes),
+            "history": [list(entry) for entry in self.history]
         }
 
     def restore_progress(self, data):
@@ -339,6 +339,7 @@ class InstallItem:
             stage = "In progress"
         self.set_stage(stage)
         self.notes = list(data["notes"])
+        self.history = [list(entry) for entry in data.get("history", [])]
         # STEP 9b: put the saved history back, as a copy of each entry, like the notes.
         # - Files saved before step 9 have no "history" key: use data.get("history", [])
         #   so they load with an empty history (the same trick as cad_id in Door.from_dict).

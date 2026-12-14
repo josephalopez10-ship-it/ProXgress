@@ -398,12 +398,15 @@ GUI build steps:
     [["2026-12-13", "In progress"], ["2026-12-15", "Complete"]].
     New ideas: the datetime module (date, isoformat/fromisoformat,
     weekday, timedelta), and faking "today" in tests.
-  9a  models.py log_stage: append [today().isoformat(), stage_name()] ... todo
+  9a  models.py log_stage: append [today().isoformat(), stage_name()] ... done
   9b  models.py to_dict / restore_progress: save and load "history"
-      (old files load with []; restore AFTER set_stage) ................ todo
-  9c  models.py completed_on: the date it became Complete, or None ...... todo
-  9d  reports.py week_start: the Monday of a date's week ................ todo
-  9e  reports.py completed_between(items, start, end) ................... todo
+      (old files load with []; restore AFTER set_stage) ................ done
+  9c  models.py completed_on: the date it became Complete, or None ...... done
+  9d  reports.py week_start: the Monday of a date's week ................ done
+  9e  reports.py completed_between(items, start, end) ................... done
+  STEP 9 FINISHED 2026-12-13: Joseph wrote 9a-9e; all 606 checks pass, and
+  his code worked in a real 400 px window (the dashboard counted a device
+  completed that day under "this week").
     Claude wrote: models.today() (the checks swap it for a fake date), the
     stage setter calling log_stage only on a real CHANGE (not in __init__,
     not the same stage again), history = [] in __init__, and in gui.py a
@@ -426,7 +429,7 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-13 (step 9 set up; the counts below are from before it):
+Status on 2026-12-13 (step 9 finished):
   check_models.py    83 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
@@ -435,10 +438,9 @@ Status on 2026-12-13 (step 9 set up; the counts below are from before it):
   check_reports.py   47 pass
   check_loose.py     35 pass
   check_cad.py       34 pass
-  check_gui.py       190 pass  (no window opens)
-  Total: 571 pass, 0 fail.
-  Step 9 adds check_history.py (29) and 6 GUI checks: 606 in all. Until
-  9a-9e are written, 19 history checks and 2 GUI checks fail (expected).
+  check_gui.py       196 pass  (no window opens)
+  check_history.py   29 pass   (step 9: dates; fakes today(), no real data)
+  Total: 606 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -525,8 +527,9 @@ Status on 2026-12-13 (step 9 set up; the counts below are from before it):
             Procore and spreadsheets. Strengths: PDF riser-schedule import,
             door/device rules, data stays local, free. Gaps: single user,
             no history, no photos, no floor plans. Step 9 (dates on stage
-            changes) set up by Claude at Joseph's request; Joseph writes
-            9a-9e.
+            changes) set up by Claude at Joseph's request. Joseph wrote
+            9a-9e (log_stage, saving/loading history, completed_on,
+            week_start, completed_between); all 606 checks pass.
 
 
 -------------------------------------------------------------------------------
