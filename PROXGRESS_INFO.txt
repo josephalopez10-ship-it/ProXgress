@@ -485,6 +485,8 @@ Status on 2026-12-13 (step 8j finished: the GUI plan is complete):
             empty lines ("Location: ", "CAD ID: none"), and on a phone the
             dashboard's kind cards stack full width instead of 260 px.
             9 new GUI checks; all 571 pass.
+            Also fixed the search box's border_radius deprecation warning
+            (Flet 1.3 removes it): it now uses border=ft.OutlineInputBorder.
 
 
 -------------------------------------------------------------------------------

@@ -702,7 +702,10 @@ class ProXgressApp:
         # value=self.search_text: coming back to Items keeps what you'd typed.
         self.search_field = ft.TextField(
             value=self.search_text, hint_text="Search by number, ID, CAD ID or location",
-            prefix_icon=ft.Icons.SEARCH, border_radius=24, dense=True,
+            prefix_icon=ft.Icons.SEARCH, dense=True,
+            # The rounded outline. (Was border_radius=24, which Flet 1.0 deprecated and
+            # 1.3 removes; fixed 2026-12-13 by Claude.)
+            border=ft.OutlineInputBorder(border_radius=24),
             on_change=self.on_search,          # runs on EVERY key you type
         )
         self.chips = ft.Row([self.filter_chip(key) for key in FILTERS], wrap=True, spacing=8)
