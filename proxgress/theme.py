@@ -31,7 +31,8 @@ IN_PROGRESS = "#E0A100"
 NOT_STARTED = "#8A9096"
 CONSTRAINED = "#8E5BD0"        # blocked: stands out without looking like the brand red
 
-# (2026-12-13) The colour of each stage, wherever a stage is drawn.
+# (2026-12-13) The colour of each stage, wherever a stage is drawn. One dict, used by the
+# rows, the panel and the dashboard bars, so a stage is the same colour everywhere.
 STAGE_COLORS = {"Not started": NOT_STARTED, "In progress": IN_PROGRESS,
                 "Constrained": CONSTRAINED, "Complete": DONE}
 

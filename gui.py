@@ -40,7 +40,7 @@ STEP 8f (done): export to a CSV file: export_file_name, save_export.
 STEP 8g (done): add an item: add_item_to_project, save_new_item.
 STEP 8h (done): edit an item: edit_item_in_project, save_edit.
 STEP 8i (done): set a stage directly, delete an item, delete a project.
-STEP 8j: the phone layout. You write is_phone, on_resize and fit_items_page
+STEP 8j (done): the phone layout: is_phone, on_resize and fit_items_page
     (see PHONE LAYOUT at the end of this docstring).
     Checks: python check_gui.py    (no window opens; it uses a fake page)
     Run the real app: python gui.py
@@ -277,7 +277,8 @@ def is_phone(width):
     Hint: None < 700 is an error in Python 3, so check for None FIRST. "is None" is the
     way to ask, and "and" stops early: in  a and b,  b isn't even looked at when a is False.
     """
-    return False                       # STEP 8j: replace this line
+
+    return width is not None and width < PHONE_WIDTH
 
 
 def added_total(report):
@@ -443,7 +444,12 @@ class ProXgressApp:
 
         Hint: you never need e here: the new width is self.page.width.
         """
-        pass                               # STEP 8j: replace this line
+        phone = is_phone(self.page.width)                              # STEP 8j: replace this line
+        if phone == self.phone:
+            return
+        self.phone = phone
+        self.apply_layout()
+        self.on_nav_change(None)
 
     def toggle_theme(self, e):
         """STEP 8a. The handler for the moon/sun button. Flip between light and dark:
@@ -731,6 +737,7 @@ class ProXgressApp:
 
     def stage_color(self, item):
         """The stage's colour: grey, amber, purple (Constrained) or green (like the dashboard)."""
+        # .get(key, default): the stage's colour, or amber for a stage name not in the dict.
         return theme.STAGE_COLORS.get(item.stage_name(), theme.IN_PROGRESS)
 
     def matching_items(self):
@@ -758,11 +765,15 @@ class ProXgressApp:
             if self.filter == "Not complete" and item.is_complete():
                 continue
             # (2026-12-13) Constrained: the item, or for a door, one of its devices.
+            # Read it as: skip the item when the Constrained chip is on AND the item is
+            # NOT (constrained itself, OR a door with any constrained device).
+            # The brackets matter: "not" applies to everything inside them.
             if self.filter == "Constrained" and not (item.is_constrained() or (
                     isinstance(item, Door) and any(d.is_constrained() for d in item.devices))):
                 continue
             # (2026-12-13) A door also matches when one of its devices does, so searching a
             # reader's ID or label finds the door it's on.
+            # any(...) stops at the first device that matches, so a big door is still quick.
             found = item.matches(self.search_text) or (
                 isinstance(item, Door) and any(d.matches(self.search_text) for d in item.devices))
             if not found:
@@ -796,14 +807,19 @@ class ProXgressApp:
         parts = [kind, item.location]
         if isinstance(item, Door) and item.devices:
             count = len(item.devices)
+            # "1 device" but "2 devices": the one-line if/else adds an s only when needed.
             parts.append(f"{count} device{'s' if count > 1 else ''}")
-        # Highlighted when it's open, or when one of ITS devices is open in the panel.
+        # Highlighted when it's open, or when one of ITS devices is open in the panel
+        # (the device has no row of its own, so its door's row shows where you are).
+        # isinstance comes first: if nothing is open, self.selected is None, and "and" stops
+        # there without ever asking None for a .door (which would be an error).
         open_here = item is self.selected or (
             isinstance(self.selected, Device) and self.selected.door is item)
         # A ListTile is a ready-made row: icon on the left, two lines of text, something on the right.
         return ft.ListTile(
             leading=ft.Icon(KIND_ICONS[kind], color=self.stage_color(item)),
             title=ft.Text(item.name, weight=ft.FontWeight.BOLD),
+            # join only the parts that aren't blank: "Door · 2 devices", never "Door ·  · ..."
             subtitle=ft.Text(" · ".join(part for part in parts if part)),
             trailing=ft.Text(item.stage_name()),
             on_click=lambda e: self.select_item(item),
@@ -888,6 +904,9 @@ class ProXgressApp:
                                        on_submit=self.add_note)
 
         # (2026-12-13) Top-left: the kind, or for a device on a door, a link back to the door.
+        # It's a button that opens the door, the same way clicking the door's row would.
+        # door=item.door: the lambda keeps its own copy of the door (same trick as index=index
+        # in the stage list below), so it doesn't depend on what item means later.
         if isinstance(item, Device) and item.door is not None:
             corner = ft.TextButton(f"Door {item.door.name}", icon=ft.Icons.ARROW_BACK,
                                    tooltip="Back to the door",
@@ -895,10 +914,12 @@ class ProXgressApp:
         else:
             corner = ft.Text(kind.upper(), size=12, weight=ft.FontWeight.BOLD)
         # (2026-12-13) A door lists its devices: type, ID/label, stage, and a Next-stage arrow.
+        # Built as a list (empty for cameras and devices), then unpacked into the panel with
+        # *devices below, like *info and *steps. An empty list adds nothing.
         devices = []
         if isinstance(item, Door):
             devices = [ft.Divider(), ft.Text(f"Devices ({len(item.devices)})", weight=ft.FontWeight.BOLD)]
-            devices += [self.device_tile(device) for device in item.devices]
+            devices += [self.device_tile(device) for device in item.devices]   # += adds a list's items on the end
             if not item.devices:
                 devices.append(ft.Text("No devices on this door.", italic=True, size=14))
 
@@ -955,12 +976,22 @@ class ProXgressApp:
         Hint: put the case in a variable first, e.g.  panel_only = self.phone and ...
         For the panel's size, an if / else on that same variable is the clearest.
         """
-        pass                               # STEP 8j: replace this line
-
+        panel_only = self.phone and self.selected is not None
+        self.list_tools.visible = not panel_only
+        self.item_list.visible = not panel_only 
+        if panel_only:
+            self.detail.width =  None
+            self.detail.expand = True
+        else:
+            self.detail.width = 360
+            self.detail.expand = False
+        
     def device_tile(self, device):
         """(2026-12-13) One device in its door's panel. Click it to open the device; the
         arrow moves it on one stage without leaving the door."""
+        # The second line: ID · label · stage (the label is often blank: join skips it below).
         extra = [device.item_id, device.label, device.stage_name()]
+        # The arrow's tooltip (the hint you see when the mouse rests on it).
         if device.is_complete():
             arrow_tip = "Complete"
         else:
@@ -968,8 +999,12 @@ class ProXgressApp:
         return ft.ListTile(
             dense=True, content_padding=ft.Padding.only(left=4),
             leading=ft.Icon(KIND_ICONS["Device"], color=self.stage_color(device)),
+            # "a or b": a if it isn't blank, otherwise b. A device with no type shows its ID.
             title=ft.Text(device.device_type or device.item_id, weight=ft.FontWeight.BOLD),
             subtitle=ft.Text(" · ".join(part for part in extra if part)),
+            # Two things to click: the arrow (moves the device on, the door stays open) and the
+            # rest of the row (opens the device in the panel). Flet sends a click on the arrow
+            # to the arrow only, not to the row underneath it.
             trailing=ft.IconButton(ft.Icons.ARROW_FORWARD, tooltip=arrow_tip, disabled=device.is_complete(),
                                    on_click=lambda e: self.advance_device(device)),
             on_click=lambda e: self.select_item(device),
@@ -979,23 +1014,25 @@ class ProXgressApp:
         """(2026-12-13) The Constrained button: mark the open item blocked, with Undo, and put
         the cursor in the note box so the reason can be typed straight away."""
         item = self.selected
-        old = item.stage
-        item.set_stage("Constrained")
-        self.save()
+        old = item.stage                       # BEFORE changing it: Undo needs it (as in jump_to_stage)
+        item.set_stage("Constrained")          # a door device also makes its door Constrained (models.py)
+        self.save()                            # then the usual steps: save, redraw panel and list
         self.show_detail()
-        self.note_field.autofocus = True       # a new box: set before the screen is redrawn
+        # autofocus puts the typing cursor in a box when it first appears on screen. show_detail
+        # just made a NEW note box, and refresh_items (next) draws it, so it lands there.
+        self.note_field.autofocus = True
         self.refresh_items()
         self.offer_undo(f"{item.name}: Constrained. Add a note saying why.", item, old)
 
     def advance_device(self, device):
         """(2026-12-13) The arrow on a device in its door's panel: one stage on, with Undo."""
-        if device.is_complete():
+        if device.is_complete():               # the arrow is greyed out then, but be safe anyway
             return
-        old = device.stage
-        device.advance()
+        old = device.stage                     # for Undo
+        device.advance()                       # the device, not self.selected (that's the door)
         self.save()
-        self.show_detail()
-        self.refresh_items()
+        self.show_detail()                     # the door's panel again, with the device's new stage
+        self.refresh_items()                   # the door's row too: its stage may have followed
         self.offer_undo(f"{device.name}: {device.stage_name()}", device, old)
 
     def add_note(self, e):
@@ -1033,11 +1070,12 @@ class ProXgressApp:
 
         # (2026-12-13) Constrained is a side-track (see models.py), so it never gets a tick
         # for being "passed", and when it's the current stage it shows a block sign.
+        # "!=" means "is not equal to".
         if index < current and stage != "Constrained":
             icon = ft.Icon(ft.Icons.CHECK_CIRCLE, color=theme.DONE)
             weight = ft.FontWeight.NORMAL
         elif index == current:
-            now_icon = ft.Icons.BLOCK if stage == "Constrained" else ft.Icons.ADJUST
+            now_icon = ft.Icons.BLOCK if stage == "Constrained" else ft.Icons.ADJUST   # ⊘ or ◉
             icon = ft.Icon(now_icon, color=self.stage_color(self.selected))
             weight = ft.FontWeight.BOLD
         else:
@@ -1144,6 +1182,7 @@ class ProXgressApp:
         lines = [ft.Text(line, size=13) for line in importer.format_report(report)]
         total = added_total(report)
         # (2026-12-13) A re-import can change nothing but reader labels: that still needs applying.
+        # .get(key, 0): 0 if the report has no "labels_added" (e.g. a report made by older code).
         labels = report.get("labels_added", 0)
         if total == 0 and labels == 0:
             note = ft.Text("Nothing new to import.", weight=ft.FontWeight.BOLD)
@@ -1152,6 +1191,7 @@ class ProXgressApp:
             note = ft.Text("Nothing has changed yet. Import to add these to the project.",
                            weight=ft.FontWeight.BOLD)
             actions = [ft.TextButton("Cancel", on_click=self.close_import),
+                       # Says what it'll do: import items if there are any, else just fill in labels.
                        ft.FilledButton(f"Import {total} items" if total else f"Fill in {labels} labels",
                                        icon=ft.Icons.DOWNLOAD_DONE,
                                        on_click=self.apply_import)]
@@ -1640,12 +1680,15 @@ class ProXgressApp:
         Why step 1 first? After step 5, self.selected is None: there's no item left to ask.
         """
         name = self.selected.name
-        door = getattr(self.selected, "door", None)    # (2026-12-13) a door device: go back to its door
+        # (2026-12-13) A device on a door: after deleting it, show its door's panel again.
+        # getattr(..., None): doors and cameras have no .door at all, so they get None.
+        # Remember the door NOW, like name: after the delete, the device has forgotten it.
+        door = getattr(self.selected, "door", None)
         self.delete_item_from_project(self.selected)
         self.save()
         self.page.pop_dialog()
         if door is not None:
-            self.select_item(door)
+            self.select_item(door)             # back to the door it was on
         else:
             self.close_detail(None)
         self.page.show_dialog(ft.SnackBar(ft.Text(f"Deleted {name}.")))

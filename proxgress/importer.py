@@ -130,6 +130,15 @@ def parse_row(row):
 
 # The devices every reader door has (see STANDARD DOOR DEVICES above):
 # (ID ending, device type, a pattern that spots one the schedule already lists)
+#
+# The patterns are REGULAR EXPRESSIONS ("regex"), a mini-language for searching text.
+# re.search(pattern, text) is True-ish when the pattern is found anywhere in text:
+#     "CONTACT"                  matches "DOOR CONTACT", "DOOR/GATE CONTACT"
+#     "LOCK|STRIKE"              | means OR: "MAG LOCK", "ELECTRIC STRIKE"
+#     "\bREX\b|REQUEST TO EXIT"  \b is a word edge, so "REX" alone or "REX MOTION",
+#                                but not a word that merely contains R-E-X
+# The r in front of the quotes (a "raw string") keeps Python from treating \b as an
+# escape code: the backslash reaches the regex as it is.
 STANDARD_DEVICES = [
     ("DC", "DOOR CONTACT", r"CONTACT"),
     ("LOCK", "LOCK", r"LOCK|STRIKE"),
@@ -140,15 +149,22 @@ STANDARD_DEVICES = [
 def standard_devices_needed(door):
     """The (ID ending, device type) pairs door should have but doesn't, e.g.
     [("LOCK", "LOCK"), ("REX", "REX")] for a door with one card reader and a contact."""
+    # Every device type on the door, in capitals so "Card Reader" and "CARD READER" match.
     types = [device.device_type.upper() for device in door.devices]
-    card_readers = types.count("CARD READER")
+    card_readers = types.count("CARD READER")     # list.count(x): how many times x is in it
     iris_readers = types.count("IRIS READER")
-    if card_readers == 1 and iris_readers == 0:
+    # Which standard devices this kind of door should have (by their ID endings):
+    if card_readers == 1 and iris_readers == 0:   # one reader: you badge in, push the REX out
         wanted = ("DC", "LOCK", "REX")
-    elif card_readers >= 2 or (card_readers >= 1 and iris_readers >= 1):
-        wanted = ("DC", "LOCK")
-    else:
+    elif card_readers >= 2 or (card_readers >= 1 and iris_readers >= 1):   # read in AND out:
+        wanted = ("DC", "LOCK")                                            # no REX
+    else:                                         # no reader, rack reader, iris only: none
         return []
+    # Keep each wanted one that the door DOESN'T already have. Reading the comprehension:
+    #   for ending, device_type, pattern in STANDARD_DEVICES    each (DC/LOCK/REX) triple,
+    #   if ending in wanted                                     that this door should have,
+    #   and not any(re.search(pattern, t) for t in types)      and that no device matches
+    # (unpacking: each triple's three parts go straight into three names, like a, b = 1, 2)
     return [(ending, device_type) for ending, device_type, pattern in STANDARD_DEVICES
             if ending in wanted and not any(re.search(pattern, t) for t in types)]
 
@@ -156,6 +172,7 @@ def standard_devices_needed(door):
 def device_label(fields):
     """An ACCESS CONTROL device's label: f"{door_type}-{device_id}", e.g. "CFS31X-152".
     "" for other systems, or when the row has no door type."""
+    # .get: older row layouts (and the other systems) have no "door_type" key at all
     if fields["system"] != "ACCESS CONTROL" or not fields.get("door_type"):
         return ""
     return f"{fields['door_type']}-{fields['device_id']}"
@@ -206,6 +223,7 @@ def import_rows(project, rows):
     # Think of it as a guest list: before letting an item in, check it isn't already on the list.
     seen = {item.item_id for item in project.all_items()}
     # Devices already in the project, by ID: a re-import can fill in their missing labels.
+    # A DICT comprehension: like a list comprehension, but key: value pairs -> {"AC-017": <Device>, ...}
     devices_before = {item.item_id: item for item in project.all_items() if isinstance(item, Device)}
 
     for row in rows:                              # one row = one device or camera
@@ -231,6 +249,9 @@ def import_rows(project, rows):
         label = device_label(fields)              # e.g. "CFS31X-152" ("" if none)
         if item_id in seen:                       # already imported (or a repeated row)
             report["duplicates"].append(item_id)
+            # A duplicate isn't always useless: if the device was imported before labels
+            # existed, this row can still give it one. (.get: None if it isn't a device,
+            # e.g. a repeated row within this same import.)
             earlier = devices_before.get(item_id)
             if earlier is not None and label and not earlier.label:
                 earlier.label = label             # imported before labels existed: fill it in
@@ -254,6 +275,9 @@ def import_rows(project, rows):
         report["devices_added"] += 1
 
     # (2026-12-13) The door contact / lock / REX every reader door has, schedule or not.
+    # This runs AFTER the loop over rows, so each door already has all its schedule devices
+    # (its readers might be spread over several rows, or even several pages).
+    # project.doors.values(): every Door in the dict (the values, without the keys).
     for door in project.doors.values():
         for ending, device_type in standard_devices_needed(door):
             item_id = f"{door.item_id}-{ending}"          # e.g. "131.2-REX"
