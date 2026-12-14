@@ -42,6 +42,10 @@ STEP 8h (done): edit an item: edit_item_in_project, save_edit.
 STEP 8i (done): set a stage directly, delete an item, delete a project.
 STEP 8j (done): the phone layout: is_phone, on_resize and fit_items_page
     (see PHONE LAYOUT at the end of this docstring).
+STEP 9 (set up 2026-12-13): dates on stage changes. Your part is in models.py (9a-9c)
+    and reports.py (9d-9e); check_history.py checks it. This file only SHOWS the dates
+    (written by Claude): a History list in the detail panel (history_lines, short_date) and
+    "Completed this week / last week" on the dashboard (week_text).
     Checks: python check_gui.py    (no window opens; it uses a fake page)
     Run the real app: python gui.py
 
@@ -248,10 +252,11 @@ PHONE LAYOUT (step 8j)
 """
 
 import asyncio
+from datetime import date, timedelta
 
 import flet as ft
 
-from proxgress import importer, reports, storage, theme, ui
+from proxgress import importer, models, reports, storage, theme, ui
 from proxgress.models import Camera, Device, Door, Project
 
 FILTERS = {"All": "All", "Door": "Doors", "Device": "Loose devices", "Camera": "Cameras",
@@ -260,6 +265,21 @@ KIND_ICONS = {"Door": ft.Icons.DOOR_FRONT_DOOR, "Device": ft.Icons.SENSORS, "Cam
 SHOW_LIMIT = 200    # the most rows the Items page draws at once (a big job has thousands)
 PHONE_WIDTH = 700   # step 8j: a window narrower than this (in pixels) gets the phone layout
                     # (phones are about 360-430 wide; a small laptop window is still 800+)
+
+
+def short_date(text):
+    """(Step 9, Claude) "2026-12-07" -> "Mon 7 Dec 2026", for history lines and the dashboard.
+    Also takes a date object. strftime turns a date into text using codes: %a = short day
+    name, %b = short month name, %Y = the year. d.day is the day number without a leading 0."""
+    d = date.fromisoformat(text) if isinstance(text, str) else text
+    return f"{d:%a} {d.day} {d:%b %Y}"
+
+
+def history_lines(item, most=5):
+    """(Step 9, Claude) The item's last few stage changes, NEWEST first, as text:
+        ["Tue 15 Dec 2026 · Complete", "Sun 13 Dec 2026 · In progress"]
+    [-most:] takes the last `most` entries; reversed() walks them backwards."""
+    return [f"{short_date(day)} · {stage}" for day, stage in reversed(item.history[-most:])]
 
 
 def is_blank_line(line):
@@ -612,6 +632,7 @@ class ProXgressApp:
             ft.Text(ui.project_summary(self.project)),
             ft.ProgressBar(value=percent / 100, color=theme.status_color(percent), bar_height=12,
                            border_radius=6),
+            self.week_text(items),             # step 9: "Completed this week ..."
         ]
         if not progress:                       # no items: no cards or charts to draw
             self.set_content(*top, ft.Text("No items yet. Click Import PDF to read them from a drawing set."))
@@ -631,6 +652,21 @@ class ProXgressApp:
             card_area,
             *[self.stages_card(row[0]) for row in progress],          # one stage chart per type
         )
+
+    def week_text(self, items):
+        """(Step 9, Claude) Two lines:  "Completed this week (since Mon 7 Dec 2026): 12"
+                                         "Completed last week: 30"
+        Uses Joseph's week_start (9d) and completed_between (9e). A week is Monday-Sunday.
+        Items completed before step 9 have no date, so they're in neither count."""
+        day = models.today()
+        start = reports.week_start(day)
+        this_week = len(reports.completed_between(items, start, day))
+        # Last week: the Monday 7 days before this one, up to the Sunday just before it.
+        last_week = len(reports.completed_between(items, start - timedelta(days=7),
+                                                  start - timedelta(days=1)))
+        # \n starts a new line inside the text: two short lines fit a phone better than one long one.
+        return ft.Text(f"Completed this week (since {short_date(start)}): {this_week}\n"
+                       f"Completed last week: {last_week}", size=14)
 
     def kind_card(self, kind, done, total, percent):
         """STEP 8b. Return one progress card for a type of item, e.g.
@@ -972,6 +1008,12 @@ class ProXgressApp:
             *notes,
             ft.Row([self.note_field,
                     ft.IconButton(ft.Icons.SEND, tooltip="Add note", on_click=self.add_note)]),
+            # (Step 9, Claude) When each stage was reached, newest first. Empty until step 9a
+            # works, and for changes made before step 9 (no dates were kept then).
+            ft.Divider(),
+            ft.Text("History", weight=ft.FontWeight.BOLD),
+            *([ft.Text(line, size=13) for line in history_lines(item)]
+              or [ft.Text("No dated stage changes yet.", italic=True, size=13)]),
         ], spacing=8, scroll=ft.ScrollMode.AUTO)   # the panel scrolls on its own if it's long
         self.detail.visible = True
         self.fit_items_page()                  # step 8j: on a phone, the panel takes the whole page

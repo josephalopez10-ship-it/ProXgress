@@ -116,7 +116,9 @@ def put_on_a_door():
 check("a loose device put on a door -> the door's location", put_on_a_door, "Server Room")
 
 print("\n--- 6a: saving a loose device ---")
-check("loose to_dict saves its location", lambda: loose().to_dict(),
+# (Step 9) "history" is left out here: check_history.py checks it.
+check("loose to_dict saves its location",
+      lambda: {k: v for k, v in loose().to_dict().items() if k != "history"},
       {"item_id": "DB-01", "location": "Security office", "stage": "Not started", "notes": [],
        "device_type": "DURESS BUTTON"})
 check("door device to_dict still has no location", lambda: "location" in door_device().to_dict(), False)

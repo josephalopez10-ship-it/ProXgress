@@ -56,6 +56,11 @@ def sample_project():
     return job
 
 
+def without_history(data):
+    """(Step 9) The saved dict minus "history", which check_history.py checks."""
+    return {k: v for k, v in data.items() if k != "history"}
+
+
 def run_checks():
     print("--- 1. to_dict ---")
 
@@ -66,7 +71,7 @@ def run_checks():
         d.set_stage("Constrained")
         d.add_note("a")
         return d.to_dict()
-    check("Device.to_dict (no location or door_number: the door has them)", reader_dict,
+    check("Device.to_dict (no location or door_number: the door has them)", lambda: without_history(reader_dict()),
           {"item_id": "050", "stage": "Constrained", "notes": ["a"], "device_type": "CARD READER"})
 
     def notes_copied():
@@ -79,7 +84,7 @@ def run_checks():
     def camera_dict():
         c = Camera("0140", camera_type="KBW", location="Hall", switch="SW-1", mount_height="9'")
         return c.to_dict()
-    check("Camera.to_dict", camera_dict,
+    check("Camera.to_dict", lambda: without_history(camera_dict()),
           {"item_id": "0140", "location": "Hall", "stage": "Not started", "notes": [],
            "camera_type": "KBW", "switch": "SW-1", "mount_height": "9'"})
 

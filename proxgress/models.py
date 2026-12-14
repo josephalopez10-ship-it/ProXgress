@@ -95,6 +95,17 @@ NEW IDEA: OVERRIDING a property  (step 7)
 """
 
 
+from datetime import date
+
+
+def today():
+    """(Step 9, Claude) Today's date, e.g. date(2026, 12, 13).
+    Always get today's date through THIS function, never date.today() directly: the checks
+    swap it for a fake one (models.today = lambda: date(2026, 12, 1)) so they can test
+    "last week" and "this week" on any real day."""
+    return date.today()
+
+
 # Install stages. (2026-12-13, at Joseph's request: the company installs the devices and
 # cameras, it doesn't rough in or pull cable, so the long per-kind lists became one short
 # list for every kind.) Every method below works from this list.
@@ -157,6 +168,7 @@ class InstallItem:
 
     def __init__(self, item_id, stage=0):
         self.item_id = item_id
+        self.history = []                     # step 9: BEFORE self.stage, which may log to it
         self.stage = stage
         self.notes = []
 
@@ -178,8 +190,54 @@ class InstallItem:
 
     @stage.setter
     def stage(self, value):
+        # (Step 9, Claude) What the stage was. getattr's 3rd argument is the fallback: in
+        # __init__ there's no _stage yet, so old is None and nothing is logged.
+        old = getattr(self, "_stage", None)
         self._stage = value                   # store the new stage number...
+        if old is not None and old != value:  # a real CHANGE (not a new item, not the same stage)
+            self.log_stage()                  # STEP 9a: write down today's date and the new stage
         self.stage_changed()                  # ...then let the item react to it
+
+    def log_stage(self):
+        """STEP 9a. Add today's date and the CURRENT stage name to the end of self.history.
+        The stage setter above calls this after every real change, so you never call it yourself.
+
+            door = Door("101")                 # door.history -> []
+            door.advance()                     # on 13 Dec 2026...
+            door.history  -> [["2026-12-13", "In progress"]]
+            door.advance()                     # ...and on 15 Dec
+            door.history  -> [["2026-12-13", "In progress"], ["2026-12-15", "Complete"]]
+
+        Each entry is a 2-item LIST: [date as text, stage name].
+
+        NEW IDEA: dates (the datetime module)
+            A date object holds a day:  date(2026, 12, 13)
+            today()                     -> today's date (the function at the top of this file)
+            d.isoformat()               -> "2026-12-13"   (text: year-month-day)
+            date.fromisoformat("2026-12-13") -> date(2026, 12, 13)   (and back again)
+            Dates compare like numbers: date(2026, 12, 1) < date(2026, 12, 13) is True.
+        We store the TEXT form because json can't save date objects (see to_dict).
+
+        Hint: one line. self.history.append([..., ...]), using today() (not date.today():
+        the checks fake today()) and a method you wrote back in step 1.
+        """
+        pass  # STEP 9a: replace this line
+
+    def completed_on(self):
+        """STEP 9c. The DATE this item was completed, or None.
+            door.history  -> [["2026-12-13", "In progress"], ["2026-12-15", "Complete"]]
+            door.completed_on()  -> date(2026, 12, 15)      (a date object, not text)
+
+        None when:
+            - it isn't complete right now (it may have been Complete once, then moved back), or
+            - its history is empty (completed before step 9, when no dates were kept)
+        If it IS complete, the LAST history entry is the change that made it Complete.
+
+        Hints: self.history[-1] is the last entry, and entry[0] its date text.
+        date.fromisoformat(text) turns the text back into a date.
+        An empty list counts as False in an if, like an empty string.
+        """
+        return None  # STEP 9c: replace this line
 
     def stage_changed(self):
         """Called after every stage change. Nothing to do for most items; Device overrides it.
@@ -264,6 +322,9 @@ class InstallItem:
             "location": self.location,
             "stage": self.stage_name(),
             "notes": list(self.notes)
+            # STEP 9b: also save "history". A COPY again, and a copy of EACH entry too
+            # (each one is a list): [list(entry) for entry in self.history]
+            # (Don't forget the comma at the end of the line above.)
         }
 
     def restore_progress(self, data):
@@ -278,6 +339,11 @@ class InstallItem:
             stage = "In progress"
         self.set_stage(stage)
         self.notes = list(data["notes"])
+        # STEP 9b: put the saved history back, as a copy of each entry, like the notes.
+        # - Files saved before step 9 have no "history" key: use data.get("history", [])
+        #   so they load with an empty history (the same trick as cad_id in Door.from_dict).
+        # - It must come AFTER set_stage: set_stage just CHANGED the stage (from 0 to the
+        #   saved one), so it logged today's date, and that entry has to be replaced.
 
     def details(self):
         """Return a list of lines describing this item, for the "view item" screen:

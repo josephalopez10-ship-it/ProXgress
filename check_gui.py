@@ -12,6 +12,8 @@ from pathlib import Path
 import flet as ft
 
 import gui
+from proxgress import models as _models
+REAL_TODAY = _models.today   # step 9 checks fake today() and put this back
 from proxgress import storage
 from proxgress.models import Door, Project
 
@@ -171,16 +173,17 @@ try:
         project.doors["1"].set_stage("Complete")
         project.add_camera(Camera("CAM-1", location="Roof"))
         return project
+    # (Step 9) [3] is now the "Completed this week" line, so the cards are [4], the charts [5:].
     check("one card per type that has items",
-          lambda: [card.content.content.controls[0].value for card in dashboard_for(mixed())[3].controls],
+          lambda: [card.content.content.controls[0].value for card in dashboard_for(mixed())[4].controls],
           ["Door", "Camera"])
     check("then one stage chart per type",
-          lambda: [c.content.content.controls[0].value for c in dashboard_for(mixed())[4:]],
+          lambda: [c.content.content.controls[0].value for c in dashboard_for(mixed())[5:]],
           ["Doors by stage", "Cameras by stage"])
     check("Doors chart: Complete bar is 1 of the biggest (2 not started)",
-          lambda: dashboard_for(mixed())[4].content.content.controls[-1].controls[1].value, 0.5)
+          lambda: dashboard_for(mixed())[5].content.content.controls[-1].controls[1].value, 0.5)
     check("an empty project shows a hint, not a crash",
-          lambda: dashboard_for(Project("EMPTY"))[3].value.startswith("No items yet"), True)
+          lambda: dashboard_for(Project("EMPTY"))[4].value.startswith("No items yet"), True)
 
     print("\n--- 8c: matching_items ---")
     from proxgress.models import Device
@@ -1379,10 +1382,61 @@ try:
         page.width = width
         app.on_resize(None)
         app.go_to(1)
-        area = shown(app)[3]                           # after the name row, summary and bar
+        area = shown(app)[4]                           # after the name row, summary, bar, week line
         return type(area).__name__, [card.width for card in area.controls]
     check("wide: 260 px cards in a wrapping Row", lambda: dashboard_cards(1280), ("Row", [260]))
     check("phone: full-width cards in a Column", lambda: dashboard_cards(390), ("Column", [None]))
+
+    print("\n--- step 9: dates in the GUI (written for you; the last two need your 9a-9e) ---")
+    from datetime import date
+    from proxgress import models
+    check("short_date: text or a date", lambda: (gui.short_date("2026-12-07"), gui.short_date(date(2027, 1, 1))),
+          ("Mon 7 Dec 2026", "Fri 1 Jan 2027"))
+
+    def with_history(entries):
+        door = Door("9")
+        door.history = [list(e) for e in entries]
+        return door
+    many = [[f"2026-12-{day:02d}", "In progress"] for day in range(1, 9)]
+    check("history_lines: newest first, at most 5",
+          lambda: gui.history_lines(with_history(many)),
+          [f"{gui.short_date(f'2026-12-{day:02d}')} · In progress" for day in (8, 7, 6, 5, 4)])
+    check("history_lines: none -> []", lambda: gui.history_lines(Door("9")), [])
+
+    def panel_history(app):
+        texts = [c.value for c in app.detail.content.controls if type(c).__name__ == "Text"]
+        return texts[texts.index("History") + 1:]
+    check("the panel has a History section (with a hint when there are no dates)",
+          lambda: (lambda a: (open_item(a, "CAM-1"), panel_history(a))[1])(items_page()[0]),
+          ["No dated stage changes yet."])
+
+    def panel_after_next():
+        app, page = items_page()
+        open_item(app, "CAM-1")
+        models.today = lambda: date(2026, 12, 13)
+        try:
+            app.next_button.on_click(None)                 # Next stage: Not started -> In progress
+        finally:
+            models.today = REAL_TODAY
+        return panel_history(app)
+    check("after Next stage, the panel shows today's entry (needs 9a)", panel_after_next,
+          ["Sun 13 Dec 2026 · In progress"])
+
+    def week_line():
+        app, page = make_app()
+        app.open_project("ALPHA")
+        app.project.doors["1"].history = []                # completed on the REAL today in make_app
+        door = app.project.doors["2"]
+        models.today = lambda: date(2026, 12, 3)           # Thursday of the week before
+        door.set_stage("Complete")
+        models.today = lambda: date(2026, 12, 13)          # a Sunday: this week is 7-13 Dec
+        try:
+            app.go_to(1)
+            return shown(app)[3].value
+        finally:
+            models.today = REAL_TODAY
+    check("dashboard: 'Completed this week' line (needs 9c-9e)", week_line,
+          "Completed this week (since Mon 7 Dec 2026): 0\nCompleted last week: 1")
 
     print("\n--- finished parts (new project, navigation) ---")
 

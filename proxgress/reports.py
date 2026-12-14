@@ -43,6 +43,7 @@ CONFIDENTIAL: exports of real jobs go in data/exports/, which git ignores. Don't
 """
 
 import csv
+from datetime import timedelta   # step 9d uses it
 
 from rich.table import Table
 
@@ -105,6 +106,40 @@ def kind_progress(items):
         total = len(group)
         result.append((kind, done, total, round(done / total * 100, 1)))
     return result
+
+
+# ---------- step 9: dates (completed this week) ----------
+
+def week_start(day):
+    """STEP 9d. The Monday of day's week (a week runs Monday to Sunday).
+        week_start(date(2026, 12, 13))   -> date(2026, 12, 7)     (a Sunday -> the Monday before)
+        week_start(date(2026, 12, 7))    -> date(2026, 12, 7)     (already a Monday: itself)
+
+    NEW IDEA: timedelta (a length of time)
+        from datetime import timedelta
+        timedelta(days=3)                       -> 3 days
+        date(2026, 12, 13) - timedelta(days=6)  -> date(2026, 12, 7)   (date maths just works,
+                                                    even across the end of a month or year)
+        day.weekday()                           -> 0 for Monday, 1 for Tuesday ... 6 for Sunday
+
+    Hint: one line. weekday() is also how many days you are PAST Monday.
+    """
+    return day  # STEP 9d: replace this line
+
+
+def completed_between(items, start, end):
+    """STEP 9e. The items completed from start to end (both dates included), in the same order.
+
+        completed_between(project.all_items(), date(2026, 12, 7), date(2026, 12, 13))
+            -> [door 101, camera 0001]      (completed_on() between 7 and 13 Dec)
+
+    An item with no completed_on() (None) is never included: check for None BEFORE comparing,
+    because None < date(...) crashes. Python can chain comparisons:
+        start <= d <= end       means       start <= d and d <= end
+    Hint: a list comprehension with an if, like items_of_kind. Call completed_on() once per
+    item if you can (a for loop with a variable is fine too).
+    """
+    return []  # STEP 9e: replace this line
 
 
 def item_row(item):

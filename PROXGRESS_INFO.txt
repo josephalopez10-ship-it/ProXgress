@@ -90,6 +90,10 @@ InstallItem (base class)
   stage_name, advance(), set_stage(name), is_complete(), add_note(text),
   matches(text) for search, name (for display), to_dict / restore_progress,
   details()
+  history (step 9): [[date text, stage name], ...], one entry per real stage
+  change (log_stage, called by the stage setter), saved in the JSON.
+  completed_on() -> the date it became Complete, or None. models.today()
+  gives today's date (checks fake it).
 
 Door(InstallItem)
   door_number (the key), location, cad_id, devices
@@ -387,6 +391,34 @@ GUI build steps:
   "finished": the web version, import row checking, bulk stage updates,
   and the two model fixes in section 14.
 
+  STEP 9: DATES ON STAGE CHANGES (set up 2026-12-13, at Joseph's request,
+  after comparing ProXgress with similar apps: the biggest cheap gap was
+  "no history", so no "how much did we finish this week?").
+    Every real stage change adds [date, stage] to item.history, e.g.
+    [["2026-12-13", "In progress"], ["2026-12-15", "Complete"]].
+    New ideas: the datetime module (date, isoformat/fromisoformat,
+    weekday, timedelta), and faking "today" in tests.
+  9a  models.py log_stage: append [today().isoformat(), stage_name()] ... todo
+  9b  models.py to_dict / restore_progress: save and load "history"
+      (old files load with []; restore AFTER set_stage) ................ todo
+  9c  models.py completed_on: the date it became Complete, or None ...... todo
+  9d  reports.py week_start: the Monday of a date's week ................ todo
+  9e  reports.py completed_between(items, start, end) ................... todo
+    Claude wrote: models.today() (the checks swap it for a fake date), the
+    stage setter calling log_stage only on a real CHANGE (not in __init__,
+    not the same stage again), history = [] in __init__, and in gui.py a
+    History list in the detail panel (newest 5, "Sun 13 Dec 2026 · In
+    progress") and two dashboard lines, "Completed this week (since Mon 7
+    Dec 2026): N" and "Completed last week: N". check_history.py (29
+    checks) and 6 GUI checks; old to_dict checks now ignore "history".
+    A reference answer (scratch only) passed all 606 checks and showed
+    in a real 400 px window.
+    Items completed before step 9 have no date, so they count in neither
+    week. Undo is logged as a change too (completed_on looks only at the
+    LAST entry, so an undone Complete doesn't count).
+    Later ideas: a "Completed on" CSV column, dates in the terminal app,
+    a progress-over-time chart.
+
 
 -------------------------------------------------------------------------------
 10. CHECKS (self-tests)
@@ -394,7 +426,7 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-13 (step 8j finished: the GUI plan is complete):
+Status on 2026-12-13 (step 9 set up; the counts below are from before it):
   check_models.py    83 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
@@ -405,6 +437,8 @@ Status on 2026-12-13 (step 8j finished: the GUI plan is complete):
   check_cad.py       34 pass
   check_gui.py       190 pass  (no window opens)
   Total: 571 pass, 0 fail.
+  Step 9 adds check_history.py (29) and 6 GUI checks: 606 in all. Until
+  9a-9e are written, 19 history checks and 2 GUI checks fail (expected).
 
 
 -------------------------------------------------------------------------------
@@ -487,6 +521,12 @@ Status on 2026-12-13 (step 8j finished: the GUI plan is complete):
             9 new GUI checks; all 571 pass.
             Also fixed the search box's border_radius deprecation warning
             (Flet 1.3 removes it): it now uses border=ft.OutlineInputBorder.
+            Compared ProXgress with SiteOwl, System Surveyor, Fieldwire,
+            Procore and spreadsheets. Strengths: PDF riser-schedule import,
+            door/device rules, data stays local, free. Gaps: single user,
+            no history, no photos, no floor plans. Step 9 (dates on stage
+            changes) set up by Claude at Joseph's request; Joseph writes
+            9a-9e.
 
 
 -------------------------------------------------------------------------------
