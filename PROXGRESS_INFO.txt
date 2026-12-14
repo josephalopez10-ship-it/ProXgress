@@ -61,6 +61,20 @@ ProXgress/
   3. Copy your data/ folder across separately if you want existing jobs.
   4. Run:  python gui.py   (desktop)   or   python main.py   (terminal)
      The first GUI launch downloads Flet's desktop viewer (~100 MB, once).
+  5. On a PHONE, through its web browser (set up 2026-12-13 on the Pi):
+     Flet 1.1.4's pip package has no web page files, so they were
+     downloaded once from Flet's GitHub release (flet-web.tar.gz, v1.1.4)
+     and unpacked to ~/.local/share/flet-web-1.1.4 (outside the project).
+     Another computer needs the same download. Then, in the project folder:
+       FLET_WEB_PATH=~/.local/share/flet-web-1.1.4 .venv/bin/flet run --web --host "*" --port 8550 gui.py
+     On the phone (same Wi-Fi): http://<the Pi's address>:8550
+     (hostname -I on the Pi shows its address). Stop it with Ctrl+C.
+     There is NO login: anyone on the same Wi-Fi can open it while it runs.
+     Home/own network only; never forward the port on the router.
+     In the browser, Browse can't pick a file (type a PDF path on the Pi),
+     and exports are saved on the Pi, not the phone.
+     Tried on Joseph's Android phone (Chrome) on 2026-12-13: phone layout,
+     bottom bar, full-width door panel, Constrained and notes all worked.
 
 Packages (requirements.txt):
   rich>=13            coloured terminal output and tables
@@ -267,7 +281,7 @@ dark mode, phone layout; made-up data) was approved here:
 Structure: a ProXgressApp class with a NavigationRail:
   Projects   project cards; click to open; "new project" dialog; a bin
              button on each card (type the name to confirm the delete)
-  Dashboard  a progress card per kind + stage breakdown bars; Import PDF and
+  Dashboard  a progress card per kind (full width on a phone) + stage bars; Import PDF and
              Export CSV buttons (Export greyed out when there are no items)
   Items      search box, filter chips (all/doors/loose devices/cameras/
              not complete/constrained; a door shows under Constrained when
@@ -281,7 +295,9 @@ Structure: a ProXgressApp class with a NavigationRail:
              Constrained button (marks it blocked, with Undo, and puts the
              cursor in the note box), notes,
              Edit (pencil) and Delete (bin, asks first) buttons; saves
-             after every change.
+             after every change. Lines with no value ("Location: " or
+             "CAD ID: none") are hidden (is_blank_line; the terminal app
+             still shows them).
              A door's panel lists its devices under its info (2026-12-13):
              type, ID · label · stage, and an arrow that moves the device on
              one stage (with Undo) without leaving the door. Click a device
@@ -387,8 +403,8 @@ Status on 2026-12-13 (step 8j finished: the GUI plan is complete):
   check_reports.py   47 pass
   check_loose.py     35 pass
   check_cad.py       34 pass
-  check_gui.py       181 pass  (no window opens)
-  Total: 562 pass, 0 fail.
+  check_gui.py       190 pass  (no window opens)
+  Total: 571 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -464,6 +480,11 @@ Status on 2026-12-13 (step 8j finished: the GUI plan is complete):
             bar below 700 px, list OR full-width panel, pop-ups that fit).
             Joseph wrote is_phone, on_resize and fit_items_page. All 562
             checks pass. The GUI plan (8a-8j) is complete.
+            Tested on Joseph's phone over the web. Fixes from that test,
+            built by Claude at Joseph's request: the detail panel hides
+            empty lines ("Location: ", "CAD ID: none"), and on a phone the
+            dashboard's kind cards stack full width instead of 260 px.
+            9 new GUI checks; all 571 pass.
 
 
 -------------------------------------------------------------------------------

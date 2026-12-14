@@ -262,6 +262,17 @@ PHONE_WIDTH = 700   # step 8j: a window narrower than this (in pixels) gets the 
                     # (phones are about 360-430 wide; a small laptop window is still 800+)
 
 
+def is_blank_line(line):
+    """True for a details() line with no real value after its label, e.g. "Location: " or
+    "CAD ID: none". The panel hides these (2026-12-13, Claude).
+        is_blank_line("Location: ")      -> True
+        is_blank_line("CAD ID: none")    -> True
+        is_blank_line("Location: Lobby") -> False
+    """
+    label, colon, value = line.partition(":")     # "CAD ID", ":", " none"
+    return bool(colon) and value.strip().lower() in ("", "none")
+
+
 def is_phone(width):
     """STEP 8j. True when a window this wide (in pixels) needs the phone layout: narrower
     than PHONE_WIDTH.
@@ -605,9 +616,19 @@ class ProXgressApp:
         if not progress:                       # no items: no cards or charts to draw
             self.set_content(*top, ft.Text("No items yet. Click Import PDF to read them from a drawing set."))
             return
+        if self.phone:
+            # (2026-12-13, Claude) On a phone a 260 px card leaves an empty strip on the
+            # right, so drop the fixed width and stack the cards in a Column that stretches
+            # each one across the screen. on_resize redraws this page when the layout flips.
+            for card in cards:
+                card.width = None
+            card_area = ft.Column(cards, spacing=12,
+                                  horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+        else:
+            card_area = ft.Row(cards, wrap=True, spacing=16, run_spacing=16)  # wrap: cards flow onto a new line
         self.set_content(
             *top,
-            ft.Row(cards, wrap=True, spacing=16, run_spacing=16),     # wrap: cards flow onto a new line
+            card_area,
             *[self.stages_card(row[0]) for row in progress],          # one stage chart per type
         )
 
@@ -866,9 +887,12 @@ class ProXgressApp:
         # The lines details() gives (Location, CAD ID, Device type, Door, Switch...), minus the
         # three the panel already shows in its own way.
         info = [ft.Text(line, size=13) for line in item.details()
-                if not line.startswith(("ID:", "Type:", "Stage:", "Devices:", "Door:"))]
+                if not line.startswith(("ID:", "Type:", "Stage:", "Devices:", "Door:"))
+                and not is_blank_line(line)]
         # (2026-12-13) "Devices:" is shown as a proper list below, and a door device's
         # "Door:" is the link in the top-left corner instead.
+        # is_blank_line also drops lines with nothing to say, like "Location: " or
+        # "CAD ID: none" (2026-12-13, Claude). The terminal app still shows them.
 
         # One stage_step per stage, top to bottom. enumerate gives each stage's index (0, 1, 2...).
         # Step 8i: each one sits in a clickable Container (ink = the ripple when it's tapped).

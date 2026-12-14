@@ -1354,6 +1354,36 @@ try:
           lambda: (lambda a: (row_for(a, "2").on_click(None), items_layout(a))[1])(items_page()[0]),
           (True, True, True, 360, False))
 
+    print("\n--- blank detail lines and phone dashboard cards (2026-12-13, written for you) ---")
+    check("is_blank_line: nothing after the label", lambda: gui.is_blank_line("Location: "), True)
+    check("is_blank_line: 'none' (any case)",
+          lambda: (gui.is_blank_line("CAD ID: none"), gui.is_blank_line("CAD ID: None")), (True, True))
+    check("is_blank_line: a real value", lambda: gui.is_blank_line("Location: Hall"), False)
+    check("is_blank_line: a value that only CONTAINS none", lambda: gui.is_blank_line("Notes: none yet"), False)
+    check("is_blank_line: a line with no label", lambda: gui.is_blank_line("hello"), False)
+
+    def panel_lines(item_id):
+        app, page = items_page()
+        open_item(app, item_id)
+        return [c.value for c in app.detail.content.controls
+                if type(c).__name__ == "Text" and isinstance(c.value, str) and ":" in c.value]
+    check("door 1 (no CAD ID): no 'CAD ID: none' line in its panel",
+          lambda: any(line.startswith("CAD ID") for line in panel_lines("1")), False)
+    check("door 2: its real CAD ID and location still show",
+          lambda: [l for l in panel_lines("2") if l.startswith(("CAD ID", "Location"))],
+          ["Location: Roof", "CAD ID: CAD-ROOF"])
+
+    def dashboard_cards(width):
+        app, page = make_app()
+        app.open_project("ALPHA")
+        page.width = width
+        app.on_resize(None)
+        app.go_to(1)
+        area = shown(app)[3]                           # after the name row, summary and bar
+        return type(area).__name__, [card.width for card in area.controls]
+    check("wide: 260 px cards in a wrapping Row", lambda: dashboard_cards(1280), ("Row", [260]))
+    check("phone: full-width cards in a Column", lambda: dashboard_cards(390), ("Column", [None]))
+
     print("\n--- finished parts (new project, navigation) ---")
 
     def created():
