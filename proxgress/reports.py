@@ -139,7 +139,7 @@ def completed_between(items, start, end):
     Hint: a list comprehension with an if, like items_of_kind. Call completed_on() once per
     item if you can (a for loop with a variable is fine too).
     """
-    return [item for item in items if item.completed_on() and start <= item.completed_on() <= end]
+    return [item for item in items if (d :=item.completed_on()) and start <= item.completed_on() <= end]
 
 
 def item_row(item):
