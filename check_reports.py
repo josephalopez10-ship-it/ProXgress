@@ -9,13 +9,15 @@ import csv
 import io
 import shutil
 import tempfile
+from datetime import date
 from pathlib import Path
 
 from rich.console import Console
 from rich.table import Table
 
 import main
-from proxgress import reports
+from proxgress import models, reports
+REAL_TODAY = models.today
 from proxgress.models import CAMERA_STAGES, DEVICE_STAGES, DOOR_STAGES, Camera, Device, Door, Project
 
 
@@ -132,17 +134,34 @@ try:
     check("rounds to 1 decimal place", third, [("Door", 1, 3, 33.3)])
 
     print("\n--- item_row ---")
+    # (2026-12-19) "Completed on" sits between Complete and Notes. make_project completes the
+    # camera on the real today, so its row expects today's date.
     project = make_project()
     check("door row", lambda: reports.item_row(project.doors["D102"]),
-          ["D102", "", "Door", "", "Server Room", "", "In progress", "no", ""])
+          ["D102", "", "Door", "", "Server Room", "", "In progress", "no", "", ""])
     check("device row: its door, notes joined", lambda: reports.item_row(project.doors["D101"].devices[0]),
-          ["CR-101", "", "Device", "", "Main Lobby", "D101", "Not started", "no", "needs a new back box | check strike"])
+          ["CR-101", "", "Device", "", "Main Lobby", "D101", "Not started", "no", "",
+           "needs a new back box | check strike"])
     check("camera row", lambda: reports.item_row(project.cameras["CAM-01"]),
-          ["CAM-01", "", "Camera", "Dome", "Parking Lot, north", "", "Complete", "yes", ""])
+          ["CAM-01", "", "Camera", "Dome", "Parking Lot, north", "", "Complete", "yes",
+           models.today().isoformat(), ""])
     check("device not on a door", lambda: reports.item_row(Device("DU-1", "Duress button")),
-          ["DU-1", "", "Device", "", "", "", "Not started", "no", ""])
-    check("9 values, all strings (step 7; Camera code added 2026-12-13)",
-          lambda: [type(v) for v in reports.item_row(project.doors["D101"])], [str] * 9)
+          ["DU-1", "", "Device", "", "", "", "Not started", "no", "", ""])
+    check("10 values, all strings (step 7; Camera code 2026-12-13; Completed on 2026-12-19)",
+          lambda: [type(v) for v in reports.item_row(project.doors["D101"])], [str] * 10)
+
+    def completed_on_column():
+        door = Door("D9", "Hall")
+        models.today = lambda: date(2026, 12, 15)
+        try:
+            door.set_stage("Complete")
+        finally:
+            models.today = REAL_TODAY
+        old = Door.from_dict({"item_id": "D8", "location": "", "stage": "Complete", "notes": [],
+                              "cad_id": "", "devices": []})          # completed before step 9
+        return reports.CSV_HEADER[8], reports.item_row(door)[8], reports.item_row(old)[8]
+    check("Completed on: the date (2026-12-15), blank when there's no date", completed_on_column,
+          ("Completed on", "2026-12-15", ""))
 
     print("\n--- export_csv ---")
     TEMP_FILE = TEMP / "test.csv"

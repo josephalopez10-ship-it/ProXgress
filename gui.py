@@ -46,6 +46,9 @@ STEP 9 (set up 2026-12-13): dates on stage changes. Your part is in models.py (9
     and reports.py (9d-9e); check_history.py checks it. This file only SHOWS the dates
     (written by Claude): a History list in the detail panel (history_lines, short_date) and
     "Completed this week / last week" on the dashboard (week_text).
+STEP 10 (set up 2026-12-19): backups. Your part is in proxgress/backup.py (10a-10d);
+    check_backup.py checks it. Here: the Back up now button (backup_now) and the daily
+    backup in main() at the bottom of this file (written by Claude).
     Checks: python check_gui.py    (no window opens; it uses a fake page)
     Run the real app: python gui.py
 
@@ -256,7 +259,7 @@ from datetime import date, timedelta
 
 import flet as ft
 
-from proxgress import importer, models, reports, storage, theme, ui
+from proxgress import backup, importer, models, reports, storage, theme, ui
 from proxgress.models import Camera, Device, Door, Project
 
 FILTERS = {"All": "All", "Door": "Doors", "Device": "Loose devices", "Camera": "Cameras",
@@ -509,15 +512,33 @@ class ProXgressApp:
         names = storage.list_projects(self.folder)
         # The title on the left, the New project button on the right (SPACE_BETWEEN pushes
         # them to opposite ends of the Row).
+        # (Step 10, Claude) "Back up now" beside New project; wrap=True so on a phone they
+        # drop under the title instead of squashing it.
         header = ft.Row([ft.Text("Projects", size=28, weight=ft.FontWeight.BOLD),
-                         ft.FilledButton("New project", icon=ft.Icons.ADD, on_click=self.new_project_dialog)],
-                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
+                         ft.Row([ft.OutlinedButton("Back up now", icon=ft.Icons.BACKUP,
+                                                   on_click=self.backup_now, disabled=not names),
+                                 ft.FilledButton("New project", icon=ft.Icons.ADD,
+                                                 on_click=self.new_project_dialog)], wrap=True)],
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True)
         if not names:
             self.set_content(header, ft.Text("No projects yet. Click New project to start one."))
             return
         # One tile per project. The * unpacks the list, so set_content gets each tile
         # as its own argument (header, tile1, tile2, ...) instead of one list.
         self.set_content(header, *[self.project_tile(name) for name in names])
+
+    def backup_now(self, e):
+        """(Step 10, Claude) The Back up now button: a backup even if there's one today
+        already (e.g. before a big import), then remove the oldest. Uses Joseph's
+        make_backup (10b) through the same pieces auto_backup uses."""
+        root = backup.backup_root_for(self.folder)
+        try:
+            path, count = backup.make_backup(self.folder, root, backup.now())
+            backup.prune_backups(root)
+            message = f"Backed up {count} project(s) to {path}"
+        except OSError as error:               # e.g. the USB stick isn't plugged in
+            message = f"Backup failed: {error}"
+        self.page.show_dialog(ft.SnackBar(ft.Text(message)))
 
     def project_tile(self, name):
         """STEP 8a. Return one clickable row for the Projects page:
@@ -1810,6 +1831,11 @@ def main(page):
     # Flet calls this once the window is open, handing it the page. From here on, nothing
     # runs until something on screen fires a handler.
     ProXgressApp(page)
+    # (Step 10, Claude) The daily backup, made here and not in __init__: the checks build
+    # ProXgressApp with a test folder, and must never back up (or touch) the real data/.
+    message = backup.auto_backup()
+    if message:
+        page.show_dialog(ft.SnackBar(ft.Text(message)))
 
 
 if __name__ == "__main__":

@@ -176,7 +176,7 @@ check("save and load keeps loose devices", round_trip,
 check("a file from before step 6 (no \"devices\") still loads",
       lambda: Project.from_dict({"name": "OLD", "doors": [], "cameras": []}).devices, {})
 check("export row: own location, no door", lambda: reports.item_row(make_project().devices["DB-01"]),
-      ["DB-01", "", "Device", "", "Security office", "", "Not started", "no", ""])
+      ["DB-01", "", "Device", "", "Security office", "", "Not started", "no", "", ""])
 
 print("\n--- 6b: add_device (main.py) ---")
 check("Enter for no door -> a loose device, True",

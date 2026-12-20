@@ -53,10 +53,14 @@ from proxgress.ui import item_kind
 
 KINDS = {"Door": Door, "Device": Device, "Camera": Camera}
 
-CSV_HEADER = ["ID", "CAD ID", "Type", "Camera code", "Location", "Door", "Stage", "Complete", "Notes"]
+CSV_HEADER = ["ID", "CAD ID", "Type", "Camera code", "Location", "Door", "Stage", "Complete",
+              "Completed on", "Notes"]
 # STEP 7: add "CAD ID" as the 2nd column (right after "ID"). Then item_row needs 8 values.
 # (2026-12-13, Claude, at Joseph's request) "Camera code" after "Type": KBO, KBW... for a
 # camera, "" for anything else. Now 9 values.
+# (2026-12-19, Claude, at Joseph's request) "Completed on" after "Complete": the date it was
+# completed, as 2026-12-19 (Excel and Google Sheets read that as a date), or "" if it isn't
+# complete or was completed before step 9 (no date was kept then). Now 10 values.
 
 EXPORT_DIR = DATA_DIR / "exports"     # inside data/, so git never uploads an export
 
@@ -170,7 +174,11 @@ def item_row(item):
     # (2026-12-13) The camera's type code (KBO, KBW...). Doors and devices have no
     # camera_type, so they get "" (the same isinstance idea as cad and door above).
     code = item.camera_type if isinstance(item, Camera) else ""
-    row = [name, cad, type_kind, code, location, door, stage, complete, notes]
+    # (2026-12-19, Claude) completed_on() (step 9c) gives a date or None. A date becomes text
+    # with isoformat(); None becomes "". Both cases in one line with "if ... else".
+    done_on = item.completed_on()
+    completed = done_on.isoformat() if done_on is not None else ""
+    row = [name, cad, type_kind, code, location, door, stage, complete, completed, notes]
     return row
 
 

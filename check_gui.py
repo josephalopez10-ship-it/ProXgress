@@ -1438,6 +1438,23 @@ try:
     check("dashboard: 'Completed this week' line (needs 9c-9e)", week_line,
           "Completed this week (since Mon 7 Dec 2026): 0\nCompleted last week: 1")
 
+    print("\n--- step 10: Back up now (written for you; the click needs your 10a-10b) ---")
+
+    def backup_button(app):
+        right = shown(app)[0].controls[1].controls          # the buttons beside "Projects"
+        return next(b for b in right if b.content == "Back up now")
+    check("Projects page has a Back up now button", lambda: backup_button(make_app()[0]).content, "Back up now")
+
+    def backup_clicked():
+        app, page = make_app()
+        shutil.rmtree(TEMP / "backups", ignore_errors=True)
+        backup_button(app).on_click(None)
+        made = sorted((TEMP / "backups").iterdir())
+        files = sorted(p.name for p in made[0].iterdir()) if made else []
+        return len(made), files, page.dialogs[-1].content.value.startswith("Backed up 2 project(s)")
+    check("clicking it backs up the projects (into the TEST folder) and says so", backup_clicked,
+          (1, ["ALPHA.json", "BETA.json"], True))
+
     print("\n--- finished parts (new project, navigation) ---")
 
     def created():

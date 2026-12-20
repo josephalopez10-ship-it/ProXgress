@@ -39,6 +39,7 @@ ProXgress/
     importer.py         reads riser schedules from a drawing PDF (pdfplumber)
     reports.py          progress reports and CSV export
     theme.py            GUI colours, light and dark themes, logo
+    backup.py           daily dated backups of every project (step 10)
   main.py               terminal app:  python main.py
   gui.py                desktop app:   python gui.py
   check_*.py            self-check scripts, one per part of the app
@@ -47,6 +48,7 @@ ProXgress/
   README.md             setup instructions
   data/                 job data (NOT in git; see Confidentiality)
     exports/            CSV exports land here
+    backups/            daily backups, e.g. backups/2026-12-19_0702/ (step 10)
 
 
 -------------------------------------------------------------------------------
@@ -255,8 +257,10 @@ devices, 2 duplicates.
   - Stage counts: how many items sit at each stage
   - CSV export of items to data/exports/ (asks before overwriting)
     Columns: ID, CAD ID, Type, Camera code, Location, Door, Stage, Complete,
-    Notes. Camera code (KBO, KBW...; blank for doors and devices) added
-    2026-12-13 by Claude at Joseph's request.
+    Completed on, Notes. Camera code (KBO, KBW...; blank for doors and
+    devices) added 2026-12-13 by Claude at Joseph's request. Completed on
+    (the date as 2026-12-19, from completed_on(); blank if not complete or
+    completed before step 9) added 2026-12-19 by Claude at Joseph's request.
 Functions: items_of_kind, stage_counts, kind_progress, item_row, export_csv,
 progress_table, stages_table.
 
@@ -419,8 +423,39 @@ GUI build steps:
     Items completed before step 9 have no date, so they count in neither
     week. Undo is logged as a change too (completed_on looks only at the
     LAST entry, so an undone Complete doesn't count).
-    Later ideas: a "Completed on" CSV column, dates in the terminal app,
-    a progress-over-time chart.
+    Later ideas: dates in the terminal app, a progress-over-time chart.
+    (The "Completed on" CSV column was added 2026-12-19, see section 8.)
+
+  STEP 10: AUTOMATIC BACKUPS (set up 2026-12-19, at Joseph's request).
+    storage.py's single .bak only covers the last save. Now, the first time
+    either app starts each day, every project .json in data/ is copied to
+    data/backups/<YYYY-MM-DD_HHMM>/, and only the newest 14 are kept. The
+    Projects page has a "Back up now" button (backs up even if there's one
+    today, e.g. before a big import).
+    USB stick: start the app with PROXGRESS_BACKUP_DIR=/path/on/stick to
+    back up there instead (a backup on the same SD card doesn't survive the
+    card dying). Restore by hand: close the app, copy the file back, e.g.
+      cp data/backups/2026-12-18_0655/joe.json data/joe.json
+    New ideas: datetime + strftime, names that sort by date, iterdir,
+    is_dir, slicing from the end, environment variables (os.environ).
+  10a backup.py backup_name(when): "2026-12-19_0702" ................... done
+  10b backup.py make_backup: copy the .json files, return (path, count)  done
+  10c backup.py backup_due(root, day): no backup from that day yet? .... done
+  10d backup.py old_backups(root, keep): the folders to delete .......... done
+  STEP 10 FINISHED 2026-12-19: Joseph asked Claude to write 10a-10d too
+  (so this step is all Claude's code, with teaching comments). All 635
+  checks pass.
+    Claude wrote: now() (checks fake it), backup_root_for (the env var
+    only applies to the REAL data/; any other folder backs up into its own
+    backups/, so checks never touch data/ or a stick), prune_backups (the
+    only deleting code: refuses to keep fewer than 1, and only deletes
+    folders inside the backup root whose names look like backups),
+    auto_backup (never stops the app opening: errors become a message),
+    the calls in gui.py main() and main.py's start (NOT in ProXgressApp or
+    main_menu, so the checks never back up), the Back up now button, and
+    check_backup.py (27 checks) + 2 GUI checks. A reference answer (scratch
+    only) passed all 635 and worked in a real 400 px window on made-up
+    data. Real data/ was never backed up or touched by any test.
 
 
 -------------------------------------------------------------------------------
@@ -429,18 +464,19 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-13 (step 9 finished):
+Status on 2026-12-19 (step 10 finished):
   check_models.py    83 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
   check_menu.py      62 pass
   check_import.py    68 pass   (uses a made-up PDF, never real drawings)
-  check_reports.py   47 pass
+  check_reports.py   48 pass
   check_loose.py     35 pass
   check_cad.py       34 pass
-  check_gui.py       196 pass  (no window opens)
+  check_gui.py       198 pass  (no window opens)
   check_history.py   29 pass   (step 9: dates; fakes today(), no real data)
-  Total: 606 pass, 0 fail.
+  check_backup.py    27 pass   (step 10: backups; temp folders only)
+  Total: 636 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -530,6 +566,12 @@ Status on 2026-12-13 (step 9 finished):
             changes) set up by Claude at Joseph's request. Joseph wrote
             9a-9e (log_stage, saving/loading history, completed_on,
             week_start, completed_between); all 606 checks pass.
+2026-12-19  Step 10 (automatic daily backups, Back up now button, optional
+            USB stick via PROXGRESS_BACKUP_DIR) set up by Claude at
+            Joseph's request; Joseph then asked Claude to write 10a-10d
+            as well. All 635 checks pass.
+            CSV export: a "Completed on" column after Complete (Claude, at
+            Joseph's request). 636 checks pass.
 
 
 -------------------------------------------------------------------------------

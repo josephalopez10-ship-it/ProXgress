@@ -18,7 +18,7 @@ YOUR PART (step 3a): new_project, open_project, remove_project.
 
 from rich.console import Console
 from rich.theme import Theme
-from proxgress import importer, reports, storage, ui
+from proxgress import backup, importer, reports, storage, ui
 from proxgress.models import Camera, Device, Door, Project
 
 console = Console(theme=Theme({"repr.number": "bold bright_red"}))    # rich's print: console.print("[bold]text[/bold]") understands colour tags
@@ -598,6 +598,11 @@ def main_menu():
 
 
 if __name__ == "__main__":
+    # (Step 10, Claude) The daily backup (see proxgress/backup.py). Here, not in main_menu,
+    # so check_menu.py never makes one.
+    message = backup.auto_backup()
+    if message:
+        console.print(f"[dim]{message}[/dim]")
     try:
         main_menu()
     except (KeyboardInterrupt, EOFError):     # Ctrl+C / Ctrl+D quits cleanly instead of a traceback
