@@ -835,7 +835,8 @@ class Camera(InstallItem):
 
     def matches(self, text):
         return (super().matches(text) or text.lower() in self.camera_type.lower()
-                or text.lower() in self.name.lower())     # (2026-12-13) "kbo-0001" finds it too
+                or text.lower() in self.name.lower()      # (2026-12-13) "kbo-0001" finds it too
+                or text.lower() in self.switch.lower())   # (2026-12-19) a closet finds its cameras
 
     def to_dict(self):
         """Everything InstallItem saves, PLUS "camera_type", "switch" and "mount_height"."""

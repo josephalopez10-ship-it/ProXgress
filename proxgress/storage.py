@@ -82,6 +82,28 @@ def list_projects(folder=DATA_DIR):
     return sorted(p.stem for p in folder.glob("*.json"))  # .stem returns the name of the file without the suffix
 
 
+# (2026-12-19, Claude, at Joseph's request) FREE SPACE. Photos slowly fill the Pi's drive;
+# a full card would make saving fail. The dashboard shows what's left and warns below
+# LOW_SPACE; new photos are refused below PHOTO_RESERVE, so project saves keep working.
+GB = 1024 ** 3
+LOW_SPACE = 2 * GB
+PHOTO_RESERVE = GB // 2
+
+
+def space_left(folder=DATA_DIR):
+    """Free bytes on the drive that holds folder (the folder may not exist yet: then its
+    nearest existing parent is used)."""
+    folder = Path(folder)
+    while not folder.exists() and folder != folder.parent:
+        folder = folder.parent
+    return shutil.disk_usage(folder).free
+
+
+def space_text(free):
+    """12.3 GB / 850 MB, for the screen."""
+    return f"{free / GB:.1f} GB" if free >= GB else f"{free / 1024 ** 2:.0f} MB"
+
+
 def delete_project(name, folder=DATA_DIR):
     """Delete a project's file. The .bak backup is kept, just in case.
     If there's no file for that name, raise ValueError(f"no saved project: {name}").

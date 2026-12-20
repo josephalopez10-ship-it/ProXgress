@@ -552,6 +552,13 @@ def show_report(project):
     if empty:
         console.print(f"[yellow]Doors with no devices ({len(empty)}): "
                       + ", ".join(door.item_id for door in empty) + "[/yellow]")
+    # (2026-12-19, Claude, at Joseph's request) Cameras by switch closet.
+    closets = reports.closet_progress(items)
+    if len(closets) > 1:
+        console.print("Cameras by switch closet:")
+        for closet, done, total, percent, constrained in closets:
+            extra = f"  ({constrained} constrained)" if constrained else ""
+            console.print(f"  {closet:<20} {done:>4} of {total:<4} {percent:>5.1f}%{extra}")
     return False
 
 

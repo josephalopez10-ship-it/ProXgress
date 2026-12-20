@@ -593,6 +593,34 @@ GUI build steps:
       terminal View item "Completed on: 2026-12-16 by sam" and "(sam)"
       in History; weekly report (see section 8).
     - Changes made before 2026-12-19 have no names.
+    - Tried by Joseph on his phone (2026-12-19): History shows his name.
+
+  CAMERAS BY SWITCH CLOSET (2026-12-19, Claude, at Joseph's request: the
+  "progress by area" idea, done another way)
+    - Joseph: door numbers DON'T mean a place (not floor, not building), so
+      doors aren't grouped. Cameras are: a switch name has 3 parts joined
+      by "-", and the MIDDLE part names the telecom closet. On the real job
+      (counted locally, no values printed): 16 closets, 13 with 117-148
+      cameras and 3 with 4-6; every camera has a switch.
+    - reports.camera_closet(camera) (split on the first and last "-";
+      fewer than 3 parts -> "(no switch)"), reports.closet_progress(items)
+      -> [(closet, done, total, percent, constrained)], sorted, "(no
+      switch)" last.
+    - Dashboard card "Cameras by switch closet" (only with 2+ closets): a
+      bar per closet; tap one -> Items, Cameras filter, the closet in the
+      search box (Camera.matches now also searches the switch name).
+      Excel Summary and the terminal report get the same table.
+    - check_areas.py: 19 checks (with free space below).
+
+  FREE SPACE (2026-12-19, Claude, at Joseph's request)
+    - storage.space_left(folder), storage.space_text(bytes). The dashboard
+      shows "Space left on the Pi: 409.0 GB" under the week lines; under
+      2 GB (LOW_SPACE) it's red with a warning. Under 500 MB
+      (PHOTO_RESERVE) Add photo refuses, so project saves keep working.
+    - The Pi runs from a 457 GB drive (/dev/sda2), not an SD card.
+
+  ACCOUNTS (2026-12-19): at Joseph's request every web account except
+  joseph was removed (newtech1, testtech) with proxgress.users remove.
     - check_who.py: 31 checks (incl. two threads at once and the app's
       handlers). check_weekly.py expectations gained the Who column.
     (The "Completed on" CSV column was added 2026-12-19, see section 8.)
@@ -676,7 +704,7 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos, who):
+Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos, who, closets):
   check_models.py    83 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
@@ -696,7 +724,8 @@ Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos, 
   check_web.py       26 pass   (accounts, sign-in, several phones at once)
   check_photos.py    47 pass   (photos: saving, items, report, backups, app)
   check_who.py       31 pass   (who changed what: model, display, weekly, app)
-  Total: 875 pass, 0 fail.
+  check_areas.py     19 pass   (cameras by switch closet, free space)
+  Total: 894 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -841,6 +870,11 @@ Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos, 
             Who changed what: every stage change records the signed-in
             name (History, terminal View item, weekly report "Who" and
             "by person"). 875 checks pass.
+            Cameras by switch closet (dashboard card, Excel Summary,
+            terminal report; door numbers don't mean a place), free space
+            on the dashboard (photos refused under 500 MB). Copying backups
+            to another computer skipped (no other computer). Removed every
+            web account except joseph. 894 checks pass.
 
 
 -------------------------------------------------------------------------------
@@ -878,13 +912,16 @@ Drawings and job data describe client security systems.
     A door that gets a 2nd reader after it already got a REX keeps the REX.
   - A door left with no devices keeps its last stage, but it's now FLAGGED
     (row "⚠ no devices", dashboard Needs attention, report Summary).
-  - Progress by area: skipped (2026-12-19). The drawings give no locations;
-    door numbers (floor) or camera switch closets could stand in for one.
+  - Progress by area: cameras are grouped by switch closet (2026-12-19).
+    Doors aren't grouped: their numbers don't mean a place.
+  - Copying backups to another computer over Tailscale: skipped
+    (2026-12-19, no other computer yet).
   - (Done 2026-12-19) Photos on items, including the backups. Works on
     Joseph's phone (camera and gallery). Photos can't be saved back
     to a phone from the app. Thumbnails are resent each time the panel
     redraws (small: about 3-20 KB each).
-  - Backups live on the same SD card as the data. A copy to a USB stick
+  - Backups live on the same drive as the data (the Pi runs from a 457 GB
+    drive, /dev/sda2, not an SD card). A copy to a USB stick
     was skipped (2026-12-19, no hardware yet).
   - Still untried: the Browse button's file chooser (zenity) with a mouse.
   - Show full device/camera names from the legend sheet (optional).

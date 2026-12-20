@@ -764,6 +764,7 @@ class ProXgressApp:
             ft.ProgressBar(value=percent / 100, color=theme.status_color(percent), bar_height=12,
                            border_radius=6),
             self.week_text(items),             # step 9: "Completed this week ..."
+            self.space_line(),                 # (2026-12-19) free space on the Pi
         ]
         if not progress:                       # no items: no cards or charts to draw
             self.set_content(*top, ft.Text("No items yet. Click Import PDF to read them from a drawing set."))
@@ -783,6 +784,7 @@ class ProXgressApp:
             card_area,
             *[self.stages_card(row[0]) for row in progress],          # one stage chart per type
             self.attention_card(items),                                # (2026-12-19) why blocked
+            *self.closet_card(items),                                  # (2026-12-19) cameras by closet
             self.weekly_card(items),                                   # (2026-12-19) per week
         )
 
@@ -806,6 +808,48 @@ class ProXgressApp:
                                 "(their stage can't follow devices): " + ", ".join(d.item_id for d in empty[:5])
                                 + (" ..." if len(empty) > 5 else ""), size=13))
         return ft.Card(content=ft.Container(padding=20, content=ft.Column([title, *rows], spacing=8)))
+
+    def space_line(self):
+        """(2026-12-19, Claude) "Space left on the Pi: 41.2 GB", in red with a warning when it's
+        under storage.LOW_SPACE (photos fill the card; a full card makes saving fail)."""
+        free = storage.space_left(self.folder)
+        if free < storage.LOW_SPACE:
+            return ft.Row([ft.Icon(ft.Icons.WARNING_AMBER, color=ft.Colors.ERROR, size=18),
+                           ft.Text(f"Space left on the Pi: {storage.space_text(free)}. Running low: "
+                                   "delete old exports or photos, or free some space.",
+                                   color=ft.Colors.ERROR, size=13, expand=True)])
+        return ft.Text(f"Space left on the Pi: {storage.space_text(free)}", size=12, italic=True)
+
+    def closet_card(self, items):
+        """(2026-12-19, Claude, at Joseph's request) "Cameras by switch closet": one line per
+        closet (the middle part of the switch name, reports.camera_closet) with its progress.
+        Tap a line to see that closet's cameras. Returned as a list ([] = no card) because a
+        job with no cameras, or all on one closet, has nothing to show."""
+        closets = reports.closet_progress(items)
+        if len(closets) < 2:
+            return []
+        rows = []
+        for closet, done, total, percent, constrained in closets:
+            extra = f" · {constrained} constrained" if constrained else ""
+            rows.append(ft.Container(
+                ft.Row([ft.Text(closet, width=130 if self.phone else 170, size=13),
+                        ft.ProgressBar(value=percent / 100, color=theme.status_color(percent), bar_height=12,
+                                       border_radius=3, expand=True),
+                        ft.Text(f"{done}/{total}{extra}", size=12, width=110 if extra else 70)]),
+                ink=True, border_radius=6, padding=ft.Padding.symmetric(vertical=6 if self.phone else 2, horizontal=4),
+                tooltip=f"Show the cameras on {closet}",
+                on_click=lambda e, closet=closet: self.show_closet(closet)))
+        title = ft.Text("Cameras by switch closet", size=16, weight=ft.FontWeight.BOLD)
+        hint = ft.Text("From the middle part of each camera's switch name. Tap one to see its cameras.",
+                       size=12, italic=True)
+        return [ft.Card(content=ft.Container(padding=20, content=ft.Column([title, hint, *rows], spacing=4)))]
+
+    def show_closet(self, closet):
+        """(2026-12-19) The Items page showing only that closet's cameras (search matches a
+        camera's switch name). A camera with no switch: just the Cameras filter."""
+        self.filter, self.page_number = "Camera", 0
+        self.search_text = "" if closet == reports.NO_CLOSET else closet
+        self.go_to(2)
 
     def show_filtered(self, key):
         """(2026-12-19) Go to the Items page with one filter chip on, e.g. "Constrained"."""
@@ -1548,6 +1592,12 @@ class ProXgressApp:
             dialog_title="Choose photos", file_type=ft.FilePickerFileType.IMAGE, allow_multiple=True,
             with_data=self.page.web, cancel_upload_on_window_blur=False)
         if not files:                          # cancelled
+            return
+        if storage.space_left(self.folder) < storage.PHOTO_RESERVE:   # (2026-12-19) keep saves working
+            self.page.show_dialog(ft.SnackBar(ft.Text(
+                f"Not enough space on the Pi for photos ({storage.space_text(storage.space_left(self.folder))} "
+                "left). Free some space first."), duration=6000))
+            self.page.update()
             return
         pictures = [(f.name, f.bytes if f.bytes is not None else photos.read_bytes(f.path) if f.path else None)
                     for f in files]

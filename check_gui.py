@@ -179,20 +179,21 @@ try:
         project.doors["1"].set_stage("Complete")
         project.add_camera(Camera("CAM-1", location="Roof"))
         return project
-    # (Step 9) [3] is now the "Completed this week" line, so the cards are [4], the charts [5:].
+    # (Step 9) [3] is now the "Completed this week" line, (2026-12-19) [4] the space line,
+    # so the cards are [5], the charts [6:].
     check("one card per type that has items",
-          lambda: [card.content.content.controls[0].value for card in dashboard_for(mixed())[4].controls],
+          lambda: [card.content.content.controls[0].value for card in dashboard_for(mixed())[5].controls],
           ["Door", "Camera"])
     check("then one stage chart per type",
-          lambda: [c.content.content.controls[0].value for c in dashboard_for(mixed())[5:-2]],   # [-2:]: below
+          lambda: [c.content.content.controls[0].value for c in dashboard_for(mixed())[6:-2]],   # [-2:]: below
           ["Doors by stage", "Cameras by stage"])
     check("(2026-12-19) then Needs attention, then Completed per week",
           lambda: [c.content.content.controls[0].value for c in dashboard_for(mixed())[-2:]],
           ["Needs attention", "Completed per week"])
     check("Doors chart: Complete bar is 1 of the biggest (2 not started)",
-          lambda: dashboard_for(mixed())[5].content.content.controls[-1].controls[1].value, 0.5)
+          lambda: dashboard_for(mixed())[6].content.content.controls[-1].controls[1].value, 0.5)
     check("an empty project shows a hint, not a crash",
-          lambda: dashboard_for(Project("EMPTY"))[4].value.startswith("No items yet"), True)
+          lambda: dashboard_for(Project("EMPTY"))[5].value.startswith("No items yet"), True)
 
     print("\n--- 8c: matching_items ---")
     from proxgress.models import Device
@@ -1568,7 +1569,7 @@ try:
         page.width = width
         app.on_resize(None)
         app.go_to(1)
-        area = shown(app)[4]                           # after the name row, summary, bar, week line
+        area = shown(app)[5]                           # after the name row, summary, bar, week line, space
         return type(area).__name__, [card.width for card in area.controls]
     check("wide: 260 px cards in a wrapping Row", lambda: dashboard_cards(1280), ("Row", [260]))
     check("phone: full-width cards in a Column", lambda: dashboard_cards(390), ("Column", [None]))

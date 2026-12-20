@@ -436,6 +436,40 @@ def fill_item_sheet(ws, header, rows):
     set_printing(ws)
 
 
+# (2026-12-19, Claude, at Joseph's request) CAMERAS BY SWITCH CLOSET.
+# A camera's switch name has three parts joined by "-":  ABC12-XX12.34.A1-A1ABC123
+# The MIDDLE part names the telecom closet the switch is in, so cameras can be grouped by
+# it, the "progress by area" the drawings don't otherwise give. (Door numbers don't mean
+# a place on this job, so doors aren't grouped.)
+NO_CLOSET = "(no switch)"
+
+
+def camera_closet(camera):
+    """The closet part of a camera's switch name, or NO_CLOSET if it doesn't have 3 parts.
+        switch "ABC12-XX12.34.A1-A1ABC123"  -> "XX12.34.A1"
+        switch "" or "SW1"                  -> "(no switch)"
+    Splits on the first and LAST "-", so a closet code containing "-" stays whole."""
+    parts = camera.switch.strip().split("-")
+    if len(parts) < 3:
+        return NO_CLOSET
+    return "-".join(parts[1:-1])
+
+
+def closet_progress(items):
+    """[(closet, done, total, percent, constrained), ...] for the cameras in items, one per
+    closet, sorted by closet name (NO_CLOSET last). [] when there are no cameras."""
+    groups = {}
+    for camera in items_of_kind(items, "Camera"):
+        groups.setdefault(camera_closet(camera), []).append(camera)
+    rows = []
+    for closet in sorted(groups, key=lambda name: (name == NO_CLOSET, name)):
+        cameras = groups[closet]
+        done = sum(1 for camera in cameras if camera.is_complete())
+        constrained = sum(1 for camera in cameras if camera.is_constrained())
+        rows.append((closet, done, len(cameras), round(100 * done / len(cameras), 1), constrained))
+    return rows
+
+
 def fill_summary(ws, items, title):
     ws.append([title])
     ws["A1"].font = Font(bold=True, size=16)
@@ -483,7 +517,17 @@ def fill_summary(ws, items, title):
         ws.cell(ws.max_row, 1).font = Font(bold=True)
         ws.append([", ".join(door.item_id for door in empty)])
         ws.cell(ws.max_row, 1).alignment = Alignment(wrap_text=False)
-    for letter, width in zip("ABCD", [28, 12, 12, 12]):
+    closets = closet_progress(items)                              # (2026-12-19)
+    if len(closets) > 1:                                          # one group says nothing
+        ws.append([])
+        ws.append(["Cameras by switch closet", "Complete", "Total", "Percent", "Constrained"])
+        style_header(ws, ws.max_row, 5)
+        for closet, done, total, percent, constrained in closets:
+            ws.append([closet, done, total, percent / 100, constrained])
+            ws.cell(ws.max_row, 4).number_format = "0%"
+            for col in range(1, 6):
+                ws.cell(ws.max_row, col).border = BOX
+    for letter, width in zip("ABCDE", [28, 12, 12, 12, 13]):
         ws.column_dimensions[letter].width = width
 
 

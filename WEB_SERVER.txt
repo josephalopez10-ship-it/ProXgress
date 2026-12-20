@@ -38,6 +38,8 @@ ProXgress in their browser. It now starts by itself when the Pi boots.
   - Crew can't create or delete projects. Everything else works.
   - 5 wrong passwords in a row lock that name for 5 minutes.
   - Accounts take effect straight away. No restart needed.
+  - On 2026-12-19 every account except joseph was removed (newtech1 and
+    testtech, at Joseph's request). Only joseph (admin) can sign in.
   - Every stage change made in the browser records the person's name: it
     shows in the item's History and in the weekly report ("Who", and how
     many each person completed). So give everyone their own account.
@@ -220,6 +222,8 @@ ProXgress in their browser. It now starts by itself when the Pi boots.
     - Deleting an item deletes its photos too (a door: its devices' as
       well). Deleting a whole project keeps its photos in data/photos.
 
-  Space: about 300 KB a photo, so 1,000 photos is roughly 300 MB.
-  Check free space with:  df -h ~
+  Space: about 300 KB a photo, so 1,000 photos is roughly 300 MB. The Pi
+  runs from a 457 GB drive (409 GB free on 2026-12-19). The dashboard shows
+  "Space left on the Pi" and turns red under 2 GB; under 500 MB new photos
+  are refused, so saving projects keeps working. Check by hand:  df -h ~
 ===============================================================================

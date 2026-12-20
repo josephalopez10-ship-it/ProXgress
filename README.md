@@ -37,6 +37,7 @@ ProXgress/
 ├── check_web.py        checks for sign-in and several phones at once
 ├── check_photos.py     checks for photos on items
 ├── check_who.py        checks for who changed what
+├── check_areas.py      checks for cameras by switch closet and free space
 ├── check_gui.py        checks for gui.py (no window opens)
 ├── requirements.txt    packages the app needs (added as we go)
 ├── data/               your job data — NOT copied with the code (see below)
