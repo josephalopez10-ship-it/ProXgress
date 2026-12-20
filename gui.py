@@ -261,7 +261,7 @@ from datetime import date, timedelta
 
 import flet as ft
 
-from proxgress import backup, importer, models, reports, storage, theme, ui, users
+from proxgress import backup, importer, models, photos, reports, storage, theme, ui, users
 from proxgress.models import Camera, Device, Door, Project
 
 FILTERS = {"All": "All", "Door": "Doors", "Device": "Loose devices", "Camera": "Cameras",
@@ -362,6 +362,13 @@ def export_file_name(text, project_name):
 # one thread through at a time), and after a save the others are told to redraw (pubsub:
 # Flet's way to send a message to the other sessions).
 SHARED_PROJECTS = {}            # (folder, project name) -> Project
+
+# (2026-12-19, Claude) PHOTOS FROM A PHONE'S BROWSER travel to the server over the app's
+# own live connection (pick_files(with_data=True)). That connection refuses any single
+# message over 16 MB, and a full-resolution phone photo can be bigger, so the web server
+# is started with a 128 MB limit (raise_message_limit, below). Flet's separate HTTP upload
+# was tried first, but its browser side couldn't read the picked file (tested 2026-12-19).
+MESSAGE_LIMIT = 128 * 1024 * 1024    # several photos picked at once come as ONE message
 SAVE_LOCK = threading.Lock()
 FAILED_SIGN_INS = {}            # name -> (wrong tries in a row, time.time() of the last one)
 MAX_TRIES, LOCKOUT_SECONDS = 5, 300
@@ -1232,7 +1239,7 @@ class ProXgressApp:
         # The lines details() gives (Location, Device type, Label, Door, Switch...), minus the
         # three the panel already shows in its own way.
         info = [ft.Text(line, size=13) for line in item.details()
-                if not line.startswith(("ID:", "Type:", "Stage:", "Devices:", "Door:"))
+                if not line.startswith(("ID:", "Type:", "Stage:", "Devices:", "Door:", "Photos:"))
                 and not is_blank_line(line)]
         # (2026-12-13) "Devices:" is shown as a proper list below, and a door device's
         # "Door:" is the link in the top-left corner instead.
@@ -1323,6 +1330,8 @@ class ProXgressApp:
             *notes,
             ft.Row([self.note_field,
                     ft.IconButton(ft.Icons.SEND, tooltip="Add note", on_click=self.add_note)]),
+            ft.Divider(),
+            *self.photo_section(item),         # (2026-12-19) Photos: thumbnails + Add photo
             # (Step 9, Claude) When each stage was reached, newest first. Empty until step 9a
             # works, and for changes made before step 9 (no dates were kept then).
             ft.Divider(),
@@ -1462,6 +1471,160 @@ class ProXgressApp:
         self.save()
         self.show_detail()                     # a new, empty note box and the new note in the list
         self.page.update()
+
+    # ---------- photos (2026-12-19, Claude, at Joseph's request) ----------
+    # Crew and admins can both add and delete photos. Newest first, no limit. The files live
+    # in data/photos/<project>/ (proxgress/photos.py); the item keeps one entry per photo.
+
+    def photo_section(self, item):
+        """The panel's Photos part: a heading with the Add photo button, then a small
+        picture per photo (tap one to open it), or a hint when there are none."""
+        self.photo_button = ft.TextButton("Add photo", icon=ft.Icons.ADD_A_PHOTO,
+                                          tooltip="Take a photo or choose one", on_click=self.add_photos)
+        self.photo_ring = ft.ProgressRing(width=18, height=18, stroke_width=2, visible=False)
+        self.photo_status = ft.Text("", size=12, italic=True, visible=False)
+        thumbs = [self.photo_thumb(entry) for entry in item.photos]
+        return [
+            ft.Row([ft.Text(f"Photos ({len(item.photos)})", weight=ft.FontWeight.BOLD),
+                    ft.Row([self.photo_ring, self.photo_button], spacing=4)],
+                   alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                   key=ft.ScrollKey("photos")),   # so back_to_photos can scroll here
+            self.photo_status,
+            ft.Row(thumbs, wrap=True, spacing=6, run_spacing=6) if thumbs
+            else ft.Text("No photos yet.", italic=True, size=14),
+        ]
+
+    def photo_thumb(self, entry):
+        """One small square picture. entry=entry: each one remembers its own photo."""
+        data = photos.read_bytes(photos.thumb_path(self.project.name, entry["file"], self.folder))
+        size = 84 if self.phone else 96
+        if data is None:                       # file missing (deleted elsewhere, or a restore)
+            picture = ft.Icon(ft.Icons.BROKEN_IMAGE, size=40)
+        else:
+            picture = ft.Image(src=data, width=size, height=size, fit=ft.BoxFit.COVER)
+        return ft.Container(picture, width=size, height=size, border_radius=6,
+                            clip_behavior=ft.ClipBehavior.HARD_EDGE, ink=True,
+                            alignment=ft.Alignment.CENTER, bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                            tooltip=entry.get("caption") or "Open photo",
+                            on_click=lambda e, entry=entry: self.show_photo(entry))
+
+    def back_to_photos(self):
+        """Redraw the panel after a photo change, and scroll it back down to the Photos part.
+        (Redrawing builds a new panel, which starts at the top: on a phone, the photos would
+        be off the screen every time.) scroll_to is async, so it goes through run_task."""
+        self.show_detail()
+        self.page.update()
+        self.page.run_task(self.detail.content.scroll_to, scroll_key="photos", duration=0)
+
+    def set_photo_busy(self, text):
+        """While photos are being added: spinner and a line of progress; text "" = done."""
+        busy = bool(text)
+        self.photo_ring.visible = self.photo_status.visible = busy
+        self.photo_status.value = text
+        self.photo_button.disabled = busy
+        self.page.update()
+
+    async def add_photos(self, e):
+        """The Add photo button. On a phone the browser offers the camera or the gallery;
+        on the desktop it's the usual "choose a file" window. Several at once is fine."""
+        item, project_name = self.selected, self.project.name
+        # with_data=True: in a browser, the phone sends the pictures themselves (it has no
+        # file path the Pi could open). The desktop window gets paths instead.
+        # cancel_upload_on_window_blur=False: on a phone, opening the CAMERA takes the focus
+        # away from the browser, which Flet would otherwise treat as "cancelled".
+        files = await ft.FilePicker().pick_files(
+            dialog_title="Choose photos", file_type=ft.FilePickerFileType.IMAGE, allow_multiple=True,
+            with_data=self.page.web, cancel_upload_on_window_blur=False)
+        if not files:                          # cancelled
+            return
+        pictures = [(f.name, f.bytes if f.bytes is not None else photos.read_bytes(f.path) if f.path else None)
+                    for f in files]
+
+        added, problems = 0, []
+        self.set_photo_busy(f"Adding {len(files)} photo{'s' if len(files) > 1 else ''}...")
+        for name, data in pictures:
+            if data is None:
+                problems.append(f"{name}: could not be read")
+                continue
+            try:
+                # In a thread: shrinking a big photo takes a second, and the app (other
+                # phones too) shouldn't freeze meanwhile.
+                file_name = await asyncio.to_thread(photos.save_photo, data, project_name, self.folder)
+            except ValueError as error:
+                problems.append(f"{name}: {error}")
+                continue
+            item.add_photo(file_name, by=self.user or "")
+            added += 1
+        if added:
+            self.save()
+        self.set_photo_busy("")
+        message = f"Added {added} photo{'s' if added != 1 else ''} to {item.name}."
+        if problems:
+            message += " Not added: " + "; ".join(problems)
+        self.page.show_dialog(ft.SnackBar(ft.Text(message), duration=6000 if problems else 4000))
+        if self.selected is item:              # still open: redraw it with the new pictures
+            self.back_to_photos()
+        else:
+            self.page.update()
+
+    def show_photo(self, entry):
+        """A photo full size, who added it and when, its caption (editable), and Delete."""
+        item = self.selected
+        data = photos.read_bytes(photos.photo_path(self.project.name, entry["file"], self.folder))
+        width = self.dialog_width(720)
+        if data is None:
+            picture = ft.Text("This photo's file is missing.", italic=True)
+        else:
+            picture = ft.Image(src=data, width=width, fit=ft.BoxFit.CONTAIN)
+        caption_field = ft.TextField(label="Caption (optional)", value=entry.get("caption", ""),
+                                     max_length=80, dense=True, width=width)
+        who = f"Added by {entry['by']}, " if entry.get("by") else "Added "
+        self.photo_caption_field = caption_field
+
+        def save_caption(e):
+            item.set_caption(entry["file"], caption_field.value or "")
+            self.save()
+            self.page.pop_dialog()
+            if self.selected is item:
+                self.back_to_photos()
+            else:
+                self.page.update()
+
+        self.page.show_dialog(ft.AlertDialog(
+            title=ft.Text(item.name),
+            content=ft.Column([picture, ft.Text(f"{who}{entry.get('at', '')}", size=12, italic=True),
+                               caption_field],
+                              tight=True, width=width, spacing=8, scroll=ft.ScrollMode.AUTO),
+            actions=[ft.TextButton("Delete", icon=ft.Icons.DELETE_OUTLINE,
+                                   style=ft.ButtonStyle(color=ft.Colors.ERROR),
+                                   on_click=lambda e: self.confirm_delete_photo(item, entry)),
+                     ft.TextButton("Close", on_click=lambda e: self.page.pop_dialog()),
+                     ft.FilledButton("Save caption", on_click=save_caption)],
+        ))
+
+    def confirm_delete_photo(self, item, entry):
+        """Ask before deleting (the photo dialog is replaced by this question)."""
+        def delete(e):
+            item.remove_photo(entry["file"])
+            self.save()
+            photos.delete_photo(self.project.name, entry["file"], self.folder)
+            self.page.pop_dialog()
+            self.page.show_dialog(ft.SnackBar(ft.Text(f"Photo deleted from {item.name}.")))
+            if self.selected is item:
+                self.back_to_photos()
+            else:
+                self.page.update()
+
+        self.page.pop_dialog()
+        self.page.show_dialog(ft.AlertDialog(
+            title=ft.Text("Delete this photo?"),
+            content=ft.Text("It's removed for everyone. (A backup that already has it keeps "
+                            "its copy.)", width=self.dialog_width(380)),
+            actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()),
+                     ft.FilledButton("Delete", icon=ft.Icons.DELETE,
+                                     style=ft.ButtonStyle(bgcolor=ft.Colors.ERROR, color=ft.Colors.ON_ERROR),
+                                     on_click=delete)],
+        ))
 
     def stage_step(self, index, stage):
         """STEP 8d. Return one line of the panel's stage list, for the stage at position index:
@@ -2167,8 +2330,11 @@ class ProXgressApp:
         # getattr(..., None): doors and cameras have no .door at all, so they get None.
         # Remember the door NOW, like name: after the delete, the device has forgotten it.
         door = getattr(self.selected, "door", None)
+        gone = photos.item_photos(self.selected)      # (2026-12-19) a door's devices' photos too
         self.delete_item_from_project(self.selected)
         self.save()
+        for entry in gone:                     # the backups keep their copies
+            photos.delete_photo(self.project.name, entry["file"], self.folder)
         self.page.pop_dialog()
         if door is not None:
             self.select_item(door)             # back to the door it was on
@@ -2192,7 +2358,8 @@ class ProXgressApp:
             content=ft.Column([
                 ft.Text("Every door, device and camera in it, with their stages and notes, will be "
                         "deleted. Exports already made are kept."),
-                ft.Text("(The last backup, the .bak file in the data folder, is kept too.)", size=12, italic=True),
+                ft.Text("(The last backup, the .bak file in the data folder, is kept too, and so are "
+                        "its photos, in data/photos.)", size=12, italic=True),
                 self.confirm_field,
             ], tight=True, width=self.dialog_width(420), spacing=12),
             actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()), delete_button],
@@ -2283,5 +2450,25 @@ def main(page):
         page.show_dialog(ft.SnackBar(ft.Text(message)))
 
 
+def raise_message_limit(limit=MESSAGE_LIMIT):
+    """(2026-12-19, Claude) Start the web server with a bigger limit on one message, so a
+    big photo from a phone gets through (see MESSAGE_LIMIT). Flet doesn't offer this
+    setting, so the web server's settings class (uvicorn.Config) gets it as a default.
+    Without it, a photo over 16 MB silently cut that phone off. The desktop window
+    doesn't use this server, so it changes nothing there."""
+    import uvicorn
+    original = uvicorn.Config.__init__
+    if getattr(original, "proxgress_limit", False):
+        return                                 # already done
+
+    def config_with_limit(self, *args, **kwargs):
+        kwargs.setdefault("ws_max_size", limit)
+        original(self, *args, **kwargs)
+
+    config_with_limit.proxgress_limit = True
+    uvicorn.Config.__init__ = config_with_limit
+
+
 if __name__ == "__main__":
+    raise_message_limit()
     ft.run(main)        # open the window and wait for clicks (returns when you close it)

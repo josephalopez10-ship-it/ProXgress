@@ -14,8 +14,14 @@ ProXgress in their browser. It now starts by itself when the Pi boots.
   - Sign in with your name and password.
   - Tip: use "Add to Home screen" in the browser menu to get an icon.
 
-  It does NOT work away from home. It's plain http (not encrypted), so never
-  open port 8550 on the router.
+  Away from home (job site, mobile data), through Tailscale (set up
+  2026-12-19):
+    - Make sure the Tailscale app on the phone is switched on.
+    - Go to:   http://raspberrypi:8550
+      (or the Pi's Tailscale number:  http://100.90.146.11:8550)
+    - Tailscale encrypts everything between the phone and the Pi.
+  Never open port 8550 on the router. Tailscale is the only way in from
+  outside the home.
 
 
 2. ACCOUNTS
@@ -54,12 +60,19 @@ ProXgress in their browser. It now starts by itself when the Pi boots.
     sudo cp proxgress.service /etc/systemd/system/
     sudo systemctl enable --now proxgress
 
-  What the service runs (the same command you used to type):
-    .venv/bin/flet run --web --host 0.0.0.0 --port 8550 gui.py
+  What the service runs (changed 2026-12-19, see below):
+    .venv/bin/python gui.py
+  with these settings, which make it serve the web version on port 8550:
+    FLET_FORCE_WEB_SERVER=true  FLET_SERVER_IP=0.0.0.0  FLET_SERVER_PORT=8550
   It runs as your user (senpai), from the project folder.
-  --host 0.0.0.0 means IPv4 only (changed from * on 2026-12-19). The Pi has
-  a public IPv6 address, so the server no longer listens on IPv6. Phones
-  use the 192.168.0.203 address, which is IPv4, so nothing else changed.
+  0.0.0.0 means IPv4 only (changed from * on 2026-12-19). The Pi has a
+  public IPv6 address, so the server doesn't listen on IPv6. Phones use
+  the 192.168.0.203 address, which is IPv4, so nothing else changed.
+
+  Why not "flet run" any more: flet run restarts the app every time a code
+  file is saved. With the server always on, every edit or git pull cut off
+  every phone straight away, and could start half-edited code. Now a code
+  change only takes effect when you restart the service.
 
   Also updated: PROXGRESS_INFO.txt (sections 2, 3, 11 and 14).
 
@@ -74,14 +87,14 @@ ProXgress in their browser. It now starts by itself when the Pi boots.
     sudo systemctl enable --now proxgress   turn auto-start back on
     journalctl -u proxgress -e              its messages and errors
 
-  Don't stop it with  pkill -f "flet run"  or Ctrl+C any more. pkill leaves
-  the app running and holding port 8550. Always use systemctl.
+  Always stop and start it with systemctl, not pkill or Ctrl+C.
 
 
 5. WHEN TO RESTART IT
 -------------------------------------------------------------------------------
   Run  sudo systemctl restart proxgress  after:
-    - changing the code (git pull, edits, new features)
+    - changing the code (git pull, edits, new features). Until you
+      restart, phones keep using the old code.
     - restoring a backup or copying project files into data/ by hand
 
   The web server keeps each project in memory and only reads the files
@@ -96,10 +109,14 @@ ProXgress in their browser. It now starts by itself when the Pi boots.
     it again afterwards.
   - Don't start the server by hand while the service is running. Port 8550
     would already be in use, so the second copy fails.
-    To test by hand: sudo systemctl stop proxgress, run your command, press
-    Ctrl+C when done, then sudo systemctl start proxgress.
+    To test by hand: sudo systemctl stop proxgress, then run (Ctrl+C stops it)
+      FLET_WEB_PATH=~/.local/share/flet-web-1.1.4 .venv/bin/flet run --web --host 0.0.0.0 --port 8550 gui.py
+    (flet run is handy while editing: it reloads on every save), then
+    sudo systemctl start proxgress.
   - Home network only. Never port-forward. The data describes client
     security systems.
+  - Photos added from a phone are kept on the Pi (data/photos/), not on the
+    phone, and are never put in git. See section 11.
   - Exports and weekly reports made from a phone are saved on the Pi, not
     on the phone. The Browse button can't pick a phone file: type the path
     of a PDF that's on the Pi.
@@ -139,8 +156,67 @@ ProXgress in their browser. It now starts by itself when the Pi boots.
     after a reboot with no terminal open. To reboot while logged into the
     desktop, use the menu's Restart (or: sudo systemctl reboot -i, since
     plain sudo reboot is blocked by the desktop session).
-  - (Done 2026-12-19) IPv4 only: --host 0.0.0.0 in proxgress.service, so
+  - (Done 2026-12-19) IPv4 only: FLET_SERVER_IP=0.0.0.0 in proxgress.service, so
     the server no longer listens on the Pi's public IPv6 address.
-  - Using it on site (away from home Wi-Fi) safely needs a private VPN such
-    as Tailscale. Not set up.
+  - (Done 2026-12-19) Tailscale: works on site. See section 10.
+
+
+10. TAILSCALE (using it away from home)
+-------------------------------------------------------------------------------
+  Tailscale is a private network of only your own devices. The phone
+  reaches the Pi from anywhere, encrypted, with no port forwarding.
+  Set up by Joseph on 2026-12-19: the Pi (raspberrypi, 100.90.146.11) and
+  his phone are on it.
+
+  - Tailscale starts by itself when the Pi boots. Nothing in ProXgress
+    changed: the server already listens on all IPv4 addresses, and that
+    includes Tailscale's.
+  - Key expiry is turned off for the Pi, so it doesn't drop off after 180
+    days. (Admin page: login.tailscale.com/admin/machines)
+  - Tailscale's company sees device names and connection times, but not
+    the project data. That is encrypted between the devices.
+
+  Useful commands on the Pi:
+    tailscale status          which devices are connected
+    tailscale ip -4           the Pi's Tailscale address
+    sudo tailscale up         reconnect / sign in again if it ever drops
+
+  Rules:
+    - NEVER turn on Funnel or Serve. They put the Pi on the public
+      internet. (tailscale funnel status should say "No serve config".)
+    - Only sign in your own devices. Anyone on your tailnet can reach the
+      sign-in page. For crew: share just the Pi with them from the admin
+      page (check the free plan's limits), and give each person their
+      own ProXgress account (section 2).
+    - A lost phone: remove it at login.tailscale.com/admin/machines, and
+      change that person's ProXgress password.
+
+
+11. PHOTOS (added 2026-12-19)
+-------------------------------------------------------------------------------
+  On a door, device or camera, scroll to Photos and tap "Add photo". The phone
+  offers the camera or the gallery. Several at once is fine. Crew and admins
+  can both add and delete photos. Tap a photo to see it full size, add a
+  short caption, or delete it.
+
+  What happens to a photo:
+    - It's sent to the Pi (encrypted by Tailscale when on site).
+    - The Pi turns it the right way up and shrinks it to 1600 pixels across
+      (about 200-600 KB), and removes the hidden data, including the GPS
+      location of the site.
+    - It's kept in data/photos/<project>/ with a small copy for the panel.
+      data/ is never put in git.
+    - The daily backup includes the photos (as hard links: no extra space).
+    - The Excel report has a "Photos" column with the count (the pictures
+      themselves stay in the app).
+
+  Limits:
+    - One photo can be at most 40 MB (phone photos are usually 3-8 MB).
+    - Picking many big photos at once can take a while on weak signal.
+      About 10 at a time is comfortable.
+    - Deleting an item deletes its photos too (a door: its devices' as
+      well). Deleting a whole project keeps its photos in data/photos.
+
+  Space: about 300 KB a photo, so 1,000 photos is roughly 300 MB.
+  Check free space with:  df -h ~
 ===============================================================================

@@ -45,6 +45,10 @@ NEW IDEA: names that SORT by date
     programmers write dates year-month-day in file names.
 
 Run the checks from the ProXgress folder:  python check_backup.py
+PHOTOS (2026-12-19): each backup also holds data/photos/ as hard links (no extra space;
+a photo deleted in the app can still be copied back from a backup). To restore one:
+    cp data/backups/2026-12-18_0655/photos/PHX53/NAME.jpg data/photos/PHX53/
+(and NAME.thumb.jpg). Its entry on the item comes back with the project's .json.
 CONFIDENTIAL: backups are real job data. They live in data/, which git ignores.
 """
 
@@ -109,7 +113,26 @@ def make_backup(data_folder, backup_root, when):
     for file in data_folder.glob("*.json"):           # *.json skips the .bak copies and folders
         shutil.copy(file, target)                     # copy INTO the folder, same file name
         count += 1
+    copy_photos(data_folder / "photos", target / "photos")   # (2026-12-19) photos too
     return target, count                              # two values: a tuple
+
+
+def link_or_copy(source, destination):
+    """(2026-12-19, Claude) Back up one photo as a HARD LINK: a second name for the same
+    file, so it takes no extra space, and deleting the photo in the app still leaves this
+    name (the file only goes when every name is gone). Photos are never changed after
+    they're saved, so a link is as good as a copy. A link can't cross to another drive
+    (PROXGRESS_BACKUP_DIR on a USB stick): then it makes a real copy."""
+    try:
+        os.link(source, destination)
+    except OSError:
+        shutil.copy2(source, destination)
+
+
+def copy_photos(photos_folder, target):
+    """(2026-12-19, Claude) Back up data/photos/ (every project's) into target."""
+    if photos_folder.is_dir():
+        shutil.copytree(photos_folder, target, copy_function=link_or_copy, dirs_exist_ok=True)
 
 
 def backup_due(backup_root, day):

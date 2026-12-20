@@ -95,7 +95,7 @@ NEW IDEA: OVERRIDING a property  (step 7)
 """
 
 
-from datetime import date
+from datetime import date, datetime
 
 
 def today():
@@ -104,6 +104,11 @@ def today():
     swap it for a fake one (models.today = lambda: date(2026, 12, 1)) so they can test
     "last week" and "this week" on any real day."""
     return date.today()
+
+
+def today_time():
+    """(2026-12-19) Now, as text for a photo: "2026-12-19 22:15"."""
+    return datetime.now().strftime("%Y-%m-%d %H:%M")
 
 
 # Install stages. (2026-12-13, at Joseph's request: the company installs the devices and
@@ -248,6 +253,7 @@ class InstallItem:
         self.constraint = ""                  # (2026-12-19) why it's Constrained; "" otherwise
         self.stage = stage
         self.notes = []
+        self.photos = []                      # (2026-12-19) see proxgress/photos.py
 
     # (2026-12-13) stage is a property, so EVERY way of changing it (advance, set_stage,
     # go_back, or plain item.stage = 2 as the GUI's Undo does) runs stage_changed().
@@ -396,6 +402,31 @@ class InstallItem:
     def add_note(self, text):
         self.notes.append(text)
 
+    # (2026-12-19, Claude, at Joseph's request) Photos. The picture files live in
+    # data/photos/<project>/ (proxgress/photos.py); the item keeps one small dict each:
+    #     {"file": "20261219-221530-a1b2c3.jpg", "by": "joseph", "at": "2026-12-19 22:15",
+    #      "caption": ""}
+    def add_photo(self, file_name, by="", caption="", at=None):
+        """Attach a saved photo (its file name) and return its entry. Newest first."""
+        entry = {"file": file_name, "by": by, "caption": caption,
+                 "at": at or today_time()}
+        self.photos.insert(0, entry)
+        return entry
+
+    def remove_photo(self, file_name):
+        """Detach a photo. Returns True if it was there. (Deleting the FILE is up to the
+        caller: photos.delete_photo.)"""
+        before = len(self.photos)
+        self.photos = [p for p in self.photos if p["file"] != file_name]
+        return len(self.photos) < before
+
+    def set_caption(self, file_name, caption):
+        for entry in self.photos:
+            if entry["file"] == file_name:
+                entry["caption"] = caption.strip()
+                return True
+        return False
+
     def matches(self, text):
         """True if `text` appears in the item_id or the location, ignoring case."""
         return text.lower() in self.item_id.lower() or text.lower() in self.location.lower()
@@ -430,7 +461,9 @@ class InstallItem:
             "history": [list(entry) for entry in self.history],
             # (2026-12-19) "constraint" is only saved when there is one (see the end of
             # this method), so files without a reason look the same as before.
-        } | ({"constraint": self.constraint} if self.constraint else {})
+        } | ({"constraint": self.constraint} if self.constraint else {}) \
+          | ({"photos": [dict(p) for p in self.photos]} if self.photos else {})
+        # (2026-12-19) "photos" too: only saved when there are some.
 
     def restore_progress(self, data):
         """Put a saved stage and notes back onto this item. Every from_dict calls this.
@@ -447,6 +480,7 @@ class InstallItem:
         self.history = [list(entry) for entry in data.get("history", [])]
         if self.is_constrained():             # (2026-12-19) older files have no reason: ""
             self.constraint = data.get("constraint", "")
+        self.photos = [dict(p) for p in data.get("photos", [])]   # (2026-12-19) older files: none
         # STEP 9b: put the saved history back, as a copy of each entry, like the notes.
         # - Files saved before step 9 have no "history" key: use data.get("history", [])
         #   so they load with an empty history (the same .get() trick as "devices" in
@@ -471,6 +505,8 @@ class InstallItem:
         ]
         if self.is_constrained():             # (2026-12-19) why it's blocked
             lines.append(f"Constrained by: {self.blocked_by() or 'no reason given'}")
+        if self.photos:                       # (2026-12-19) the pictures are seen in the app
+            lines.append(f"Photos: {len(self.photos)}")
         return lines
 
 

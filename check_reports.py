@@ -279,9 +279,10 @@ try:
     check("loose devices get their own section, before cameras", loose_section,
           (["section", "section", "section"], ["SPARE-1", "Cameras", "Dome-CAM-01"]))
     check("Doors tab", lambda: read_xlsx(XLSX)["Doors"],
-          [["Door", "Reader label", "Location", "Devices", "Stage", "Constrained by", "Completed on", "Notes"],
-           ["D101", None, "Main Lobby", 2, "Complete", None, today().isoformat(), None],
-           ["D102", None, "Server Room", 1, "Constrained", "017: no reason given", None, None]])
+          [["Door", "Reader label", "Location", "Devices", "Stage", "Constrained by", "Completed on", "Photos",
+            "Notes"],
+           ["D101", None, "Main Lobby", 2, "Complete", None, today().isoformat(), None, None],
+           ["D102", None, "Server Room", 1, "Constrained", "017: no reason given", None, None, None]])
     check("Devices tab: the panel board is left out of the ID", lambda: [row[:3] for row in read_xlsx(XLSX)["Devices"]],
           [["Door", "Device", "Type"], ["D101", "CR-101", "Card reader"], ["D101", "DC-101", "Door contact"],
            ["D102", "017", "Door contact"]])
@@ -301,7 +302,7 @@ try:
     def header_and_freeze():
         ws = load_workbook(XLSX)["Devices"]
         return ws["A1"].font.bold, ws["A1"].fill.fgColor.rgb[-6:], ws.freeze_panes, ws.auto_filter.ref
-    check("dark bold header, frozen, filter arrows", header_and_freeze, (True, "121315", "A2", "A1:I4"))
+    check("dark bold header, frozen, filter arrows", header_and_freeze, (True, "121315", "A2", "A1:J4"))   # J: + Photos (2026-12-19)
     check("summary: progress per type", lambda: read_xlsx(XLSX)["Summary"][3:7],
           [["Type", "Complete", "Total", "Percent"], ["Doors", 1, 2, 0.5], ["Devices", 0, 3, 0], ["Cameras", 1, 1, 1]])
     check("summary: stage counts", lambda: [row[:4] for row in read_xlsx(XLSX)["Summary"][8:13]],

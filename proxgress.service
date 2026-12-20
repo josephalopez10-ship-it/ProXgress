@@ -12,8 +12,8 @@
 #   journalctl -u proxgress -e          its messages and errors
 #
 # Home network only: never port-forward this (plain http).
-# --host 0.0.0.0 = IPv4 only (2026-12-19): the Pi has a public IPv6 address,
-# so the server no longer listens on IPv6.
+# FLET_SERVER_IP=0.0.0.0 = IPv4 only (2026-12-19): the Pi has a public IPv6 address,
+# so the server doesn't listen on IPv6.
 # Don't run the desktop app or the terminal app while this is running:
 # the web version keeps projects in memory and would overwrite their edits.
 
@@ -26,7 +26,13 @@ Wants=network-online.target
 User=senpai
 WorkingDirectory=/home/senpai/Desktop/ProXgress
 Environment=FLET_WEB_PATH=/home/senpai/.local/share/flet-web-1.1.4
-ExecStart=/home/senpai/Desktop/ProXgress/.venv/bin/flet run --web --host 0.0.0.0 --port 8550 gui.py
+# Serve the web version straight from python (2026-12-19): "flet run" restarted the app
+# every time a code file was saved, cutting off every phone (and running half-edited code).
+# Now code changes only take effect on: sudo systemctl restart proxgress
+Environment=FLET_FORCE_WEB_SERVER=true
+Environment=FLET_SERVER_IP=0.0.0.0
+Environment=FLET_SERVER_PORT=8550
+ExecStart=/home/senpai/Desktop/ProXgress/.venv/bin/python gui.py
 Restart=on-failure
 RestartSec=5
 

@@ -41,6 +41,7 @@ ProXgress/
     theme.py            GUI colours, light and dark themes, logo
     backup.py           daily dated backups of every project (step 10)
     users.py            sign-in accounts for the web version (2026-12-19)
+    photos.py           photos on items: shrink, save, delete (2026-12-19)
   main.py               terminal app:  python main.py
   proxgress.service     starts the web version at boot (systemd)
   WEB_SERVER.txt        how to use the web server and the boot service
@@ -53,6 +54,7 @@ ProXgress/
     exports/            exported reports land here
     backups/            daily backups, e.g. backups/2026-12-19_0702/ (step 10)
     users.json          web sign-in accounts (hashes only; made by proxgress.users)
+    photos/<project>/   photos on items, e.g. 20261219-221530-a1b2c3.jpg (+ .thumb.jpg)
 
 
 -------------------------------------------------------------------------------
@@ -91,8 +93,11 @@ ProXgress/
      terminal at the SAME time as the web version aren't shared with it:
      restart the web server after using those.)
      START AT BOOT (2026-12-19, Claude, at Joseph's request):
-     proxgress.service runs the same command as a systemd service (as
-     senpai, restarts itself 5 s after a crash). Install once (Joseph runs
+     proxgress.service runs the web version as a systemd service (as
+     senpai, restarts itself 5 s after a crash). Since 2026-12-19 it runs
+     ".venv/bin/python gui.py" with FLET_FORCE_WEB_SERVER=true,
+     FLET_SERVER_IP=0.0.0.0, FLET_SERVER_PORT=8550 (not "flet run", which
+     restarted the app on every saved edit, cutting off every phone). Install once (Joseph runs
      the sudo commands):
        sudo cp proxgress.service /etc/systemd/system/
        sudo systemctl enable --now proxgress
@@ -101,17 +106,21 @@ ProXgress/
      disable --now proxgress (turn off) | journalctl -u proxgress -e (log).
      Joseph's rule: the desktop and terminal apps are NOT used while the
      service runs (the web version keeps projects in memory).
-     Don't stop it with pkill -f "flet run": flet run starts gui.py as a
-     separate process, which keeps running and holding the port. systemctl
-     stop ends both. Tested 2026-12-19 without a terminal and with a bare
-     environment (HTTP 200); systemd-analyze verify passes. Installed by
-     Joseph and survived a reboot (2026-12-19). --host 0.0.0.0 (IPv4 only):
-     the Pi has a public IPv6 address, so the server doesn't listen on IPv6.
+     Always stop/start it with systemctl. Tested 2026-12-19 without a
+     terminal and with a bare environment (HTTP 200); systemd-analyze
+     verify passes. Installed by Joseph and survived a reboot (2026-12-19).
+     0.0.0.0 = IPv4 only: the Pi has a public IPv6 address, so the server
+     doesn't listen on IPv6. gui.py raises the web server's limit on one
+     message from 16 MB to 128 MB (raise_message_limit) so big photos fit.
      It's still plain http (not encrypted): home/own network only; never
-     forward the port on the router. Putting it on the internet needs a
+     forward the port on the router. AWAY FROM HOME: Tailscale (set up by
+     Joseph 2026-12-19; Pi = raspberrypi / 100.90.146.11, key expiry off,
+     no Serve/Funnel): http://raspberrypi:8550 with the phone's Tailscale
+     app on. Details in WEB_SERVER.txt section 10. Putting it on the internet needs a
      host and https: Joseph's decision (client data would be on a server).
      In the browser, Browse can't pick a file (type a PDF path on the Pi),
-     and exports are saved on the Pi, not the phone.
+     and exports are saved on the Pi, not the phone. Photos CAN be added
+     from the phone (camera or gallery): see section 9, PHOTOS.
      Tried on Joseph's Android phone (Chrome) on 2026-12-13: phone layout,
      bottom bar, full-width door panel, Constrained and notes all worked.
 
@@ -119,6 +128,8 @@ Packages (requirements.txt):
   rich>=13            coloured terminal output and tables
   pdfplumber>=0.11    reading tables out of PDFs
   flet[all]==1.1.4    the GUI (pinned: the code uses the Flet 1.x API)
+  openpyxl>=3.1       the Excel report
+  Pillow>=10          photos (shrinking, turning upright)
 
 
 -------------------------------------------------------------------------------
@@ -590,6 +601,46 @@ GUI build steps:
     only) passed all 635 and worked in a real 400 px window on made-up
     data. Real data/ was never backed up or touched by any test.
 
+  PHOTOS (2026-12-19, Claude, at Joseph's request; proxgress/photos.py)
+    Joseph's choices: no limit per item, newest first; crew AND admins can
+    add and delete; the Excel report gets a "Photos" count column (no
+    pictures in the file); an optional short caption (80 characters).
+    - Item panel: a Photos part under Notes. "Add photo" opens the picker
+      (phone: camera or gallery; several at once). Thumbnails; tap one for
+      full size, who added it and when, the caption (editable), Delete
+      (asks first). After a change the panel scrolls back to Photos.
+    - Saving (photos.save_photo): turned upright (EXIF orientation), shrunk
+      to 1600 px on the longest side, JPEG quality 82, a 240 px thumb, and
+      NO EXIF kept (no GPS location of the client's site). Refuses files
+      over 40 MB or that aren't pictures (the message names the file).
+      Shrinking runs in a thread (asyncio.to_thread) so other phones don't
+      freeze.
+    - Stored: data/photos/<project>/<time>-<random>.jpg. Each item keeps
+      [{"file", "by", "at", "caption"}] ("photos" only saved when there are
+      some, so older files look the same). "by" is the signed-in name.
+    - Deleting an item deletes its photo files (a door: its devices' too),
+      in the GUI and the terminal app. Deleting a PROJECT keeps its photos
+      folder, like the .bak file.
+    - Backups: data/photos is backed up as hard links (no extra space; a
+      photo deleted in the app stays in older backups). A backup on another
+      drive (PROXGRESS_BACKUP_DIR) gets real copies.
+    - HOW A PHONE SENDS A PHOTO: pick_files(with_data=True) sends the bytes
+      over the app's live connection. The web server refused messages over
+      16 MB (a 31 MB photo silently cut that phone off), so gui.py raises
+      it to 128 MB (raise_message_limit; several photos at once come as one
+      message). Flet's separate HTTP upload (FilePicker.upload) was tried
+      first: in Chromium its browser side failed to read the picked file
+      ("Failed to fetch" on the file's blob: URL) and sent 0 bytes, so it
+      isn't used.
+      cancel_upload_on_window_blur=False: opening the phone's camera takes
+      the focus away from the browser, which would otherwise count as
+      "cancelled".
+    - Tested in a real (headless) Chromium at phone size on made-up data:
+      10.6 MB and 31.7 MB photos plus a non-picture at once, rotation, GPS
+      removed, caption, delete. Not yet tried on Joseph's phone.
+    - check_photos.py: 47 checks (temp folder, fake picker; real data/ is
+      never touched).
+
 
 -------------------------------------------------------------------------------
 10. CHECKS (self-tests)
@@ -597,7 +648,7 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in):
+Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos):
   check_models.py    83 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
@@ -615,7 +666,8 @@ Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in):
   check_weekly.py     8 pass   (the weekly report)
   check_reimport.py  12 pass   (re-importing a revised drawing)
   check_web.py       26 pass   (accounts, sign-in, several phones at once)
-  Total: 797 pass, 0 fail.
+  check_photos.py    47 pass   (photos: saving, items, report, backups, app)
+  Total: 844 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -749,6 +801,14 @@ Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in):
             shared projects). Bottom bar now follows when a project opens.
             Real-window test at phone size on made-up data. 797 checks pass.
             Later: proxgress.service (web version starts at boot).
+            GUI_ProXgress merged into main (Joseph, 2026-12-19): both
+            branches are now the same; main's old comments commit was
+            already in the GUI branch, so its files were kept as they were.
+            Photos on items (Claude, at Joseph's request): camera or gallery
+            from the phone, shrunk and GPS removed, captions, crew can add
+            and delete, Photos count in the report, in the backups. The
+            boot service now runs python gui.py instead of flet run (no
+            restart on every saved edit). 844 checks pass.
 
 
 -------------------------------------------------------------------------------
@@ -788,14 +848,15 @@ Drawings and job data describe client security systems.
     (row "⚠ no devices", dashboard Needs attention, report Summary).
   - Progress by area: skipped (2026-12-19). The drawings give no locations;
     door numbers (floor) or camera switch closets could stand in for one.
-  - Photos on items (started 2026-12-19, then put off by Joseph; needs file
-    upload in the web version).
-  - Backups copy the project files only (no photos exist yet; if photos
-    are added, the backup must include them).
+  - (Done 2026-12-19) Photos on items, including the backups. Still to try
+    on Joseph's real phone (camera and gallery). Photos can't be saved back
+    to a phone from the app. Thumbnails are resent each time the panel
+    redraws (small: about 3-20 KB each).
   - Backups live on the same SD card as the data. A copy to a USB stick
     was skipped (2026-12-19, no hardware yet).
   - Still untried: the Browse button's file chooser (zenity) with a mouse.
   - Show full device/camera names from the legend sheet (optional).
   - Online version: logins and several phones at once work on the home
-    network (section 3). On the internet it would need a host + https.
+    network and, through Tailscale, on site (section 3). A public website
+    would still need a host + https: not planned.
 ===============================================================================

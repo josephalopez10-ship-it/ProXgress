@@ -297,9 +297,9 @@ def stages_table(items, kind):
 #     All items every door with its stage, its devices (and theirs) under it, then loose
 #               devices, then cameras. The file opens on this tab. (Added at Joseph's request.)
 #     Summary   the project, the date, progress per type, and how many of each stage
-#     Doors     Door | Reader label | Location | Devices | Stage | Completed on | Notes
-#     Devices   Door | Device | Type | Label | Location | Stage | Completed on | Notes
-#     Cameras   Camera | Code | Location | Switch | Mount height | Stage | Completed on | Notes
+#     Doors     Door | Reader label | Location | Devices | Stage | Completed on | Photos | Notes
+#     Devices   Door | Device | Type | Label | Location | Stage | Completed on | Photos | Notes
+#     Cameras   Camera | Code | Location | Switch | Mount height | Stage | Completed on | Photos | Notes
 #
 # Easier to read than the CSV: one tab per kind with only the columns that kind uses, the
 # Stage CELL filled with the app's stage colour, a dark header row that stays put while you
@@ -353,33 +353,41 @@ def date_text(item):
     return done_on.isoformat() if done_on is not None else ""
 
 
+def photo_count(item):
+    """(2026-12-19) How many photos, for the Photos column: blank when there are none."""
+    return len(item.photos) or ""
+
+
 def door_rows(items):
     return [[door.item_id, door.reader_label(), door.location, len(door.devices),
-             door.stage_name(), report_blocked_by(door), date_text(door), " | ".join(door.notes)]
+             door.stage_name(), report_blocked_by(door), date_text(door), photo_count(door),
+             " | ".join(door.notes)]
             for door in items_of_kind(items, "Door")]
 
 
 def device_rows(items):
     return [[device.door_number, report_device_id(device), device.device_type, device.label,
              device.location, device.stage_name(), report_blocked_by(device), date_text(device),
-             " | ".join(device.notes)]
+             photo_count(device), " | ".join(device.notes)]
             for device in items_of_kind(items, "Device")]
 
 
 def camera_rows(items):
     return [[camera.name, camera.camera_type, camera.location, camera.switch, camera.mount_height,
-             camera.stage_name(), report_blocked_by(camera), date_text(camera), " | ".join(camera.notes)]
+             camera.stage_name(), report_blocked_by(camera), date_text(camera), photo_count(camera),
+             " | ".join(camera.notes)]
             for camera in items_of_kind(items, "Camera")]
 
 
 # (2026-12-19) "Constrained by" after Stage: why it's blocked (blank when it isn't).
+# (2026-12-19) "Photos": how many photos the item has (the pictures stay in the app).
 SHEETS = [  # (tab name, header, function that makes the rows)
     ("Doors", ["Door", "Reader label", "Location", "Devices", "Stage", "Constrained by", "Completed on",
-               "Notes"], door_rows),
+               "Photos", "Notes"], door_rows),
     ("Devices", ["Door", "Device", "Type", "Label", "Location", "Stage", "Constrained by", "Completed on",
-                 "Notes"], device_rows),
+                 "Photos", "Notes"], device_rows),
     ("Cameras", ["Camera", "Code", "Location", "Switch", "Mount height", "Stage", "Constrained by",
-                 "Completed on", "Notes"], camera_rows),
+                 "Completed on", "Photos", "Notes"], camera_rows),
 ]
 
 
@@ -479,7 +487,7 @@ def fill_summary(ws, items, title):
         ws.column_dimensions[letter].width = width
 
 
-ALL_HEADER = ["Item", "Type", "Location", "Stage", "Constrained by", "Completed on", "Notes"]
+ALL_HEADER = ["Item", "Type", "Location", "Stage", "Constrained by", "Completed on", "Photos", "Notes"]
 SECTION_FILL = PatternFill("solid", fgColor=CHARCOAL.lstrip("#"))   # "Doors and their devices"
 DOOR_FILL = PatternFill("solid", fgColor="E4E6EA")                  # a door's row, a bit darker
 
@@ -490,8 +498,8 @@ def all_rows(items):
     the order you'd walk the job. Each row is (what kind of row, [values]):
 
         ("section", ["Doors and their devices"])
-        ("door",    ["101 - CFS31X-101", "Door, 3 devices", "Room 101", "In progress", "", "", ""])
-        ("device",  ["    RDR-101", "CARD READER", "Room 101", "Complete", "", "2026-12-19", ""])
+        ("door",    ["101 - CFS31X-101", "Door, 3 devices", "Room 101", "In progress", "", "", "", ""])
+        ("device",  ["    RDR-101", "CARD READER", "Room 101", "Complete", "", "2026-12-19", 2, ""])
         ...
         ("section", ["Loose devices"]),   then ("device", ...) rows
         ("section", ["Cameras"]),         then ("camera", ...) rows
@@ -500,7 +508,7 @@ def all_rows(items):
     """
     def values(item, name, kind_text):
         return [name, kind_text, item.location, item.stage_name(), report_blocked_by(item), date_text(item),
-                " | ".join(item.notes)]
+                photo_count(item), " | ".join(item.notes)]
 
     rows = []
     doors = items_of_kind(items, "Door")

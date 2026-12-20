@@ -18,7 +18,7 @@ YOUR PART (step 3a): new_project, open_project, remove_project.
 
 from rich.console import Console
 from rich.theme import Theme
-from proxgress import backup, importer, models, reports, storage, ui
+from proxgress import backup, importer, models, photos, reports, storage, ui
 from proxgress.models import Camera, Device, Door, Project
 
 console = Console(theme=Theme({"repr.number": "bold bright_red"}))    # rich's print: console.print("[bold]text[/bold]") understands colour tags
@@ -354,7 +354,10 @@ def delete_item(project):
         return False
     # (2026-12-19, Claude) Project.delete_item does the if/elif for every kind, and remembers
     # the ID so a re-import doesn't bring it back.
+    gone = photos.item_photos(item)          # (2026-12-19) its photos (a door's devices' too)
     project.delete_item(item)
+    for entry in gone:                       # the files go too; backups keep their copies
+        photos.delete_photo(project.name, entry["file"])
     return True
 
 
