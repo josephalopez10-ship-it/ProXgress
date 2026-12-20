@@ -55,8 +55,11 @@ ProXgress in their browser. It now starts by itself when the Pi boots.
     sudo systemctl enable --now proxgress
 
   What the service runs (the same command you used to type):
-    .venv/bin/flet run --web --host * --port 8550 gui.py
+    .venv/bin/flet run --web --host 0.0.0.0 --port 8550 gui.py
   It runs as your user (senpai), from the project folder.
+  --host 0.0.0.0 means IPv4 only (changed from * on 2026-12-19). The Pi has
+  a public IPv6 address, so the server no longer listens on IPv6. Phones
+  use the 192.168.0.203 address, which is IPv4, so nothing else changed.
 
   Also updated: PROXGRESS_INFO.txt (sections 2, 3, 11 and 14).
 
@@ -132,14 +135,12 @@ ProXgress in their browser. It now starts by itself when the Pi boots.
 
 9. STILL TO DO
 -------------------------------------------------------------------------------
-  - Reboot test: sudo reboot, then open the page on the phone without
-    touching a terminal. Not done yet.
-  - IPv6: the Pi has a public IPv6 address, and the server also listens on
-    IPv6. Most home routers block incoming IPv6 connections, but if yours
-    doesn't, the app could be reachable from the internet. To make it
-    listen on IPv4 only (phones use 192.168.0.203 anyway): in
-    proxgress.service change  --host *  to  --host 0.0.0.0  and then follow
-    section 7. Not decided yet.
+  - (Done 2026-12-19) Reboot test passed: the page came up on the phone
+    after a reboot with no terminal open. To reboot while logged into the
+    desktop, use the menu's Restart (or: sudo systemctl reboot -i, since
+    plain sudo reboot is blocked by the desktop session).
+  - (Done 2026-12-19) IPv4 only: --host 0.0.0.0 in proxgress.service, so
+    the server no longer listens on the Pi's public IPv6 address.
   - Using it on site (away from home Wi-Fi) safely needs a private VPN such
     as Tailscale. Not set up.
 ===============================================================================

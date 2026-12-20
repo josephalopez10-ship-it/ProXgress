@@ -12,6 +12,8 @@
 #   journalctl -u proxgress -e          its messages and errors
 #
 # Home network only: never port-forward this (plain http).
+# --host 0.0.0.0 = IPv4 only (2026-12-19): the Pi has a public IPv6 address,
+# so the server no longer listens on IPv6.
 # Don't run the desktop app or the terminal app while this is running:
 # the web version keeps projects in memory and would overwrite their edits.
 
@@ -24,7 +26,7 @@ Wants=network-online.target
 User=senpai
 WorkingDirectory=/home/senpai/Desktop/ProXgress
 Environment=FLET_WEB_PATH=/home/senpai/.local/share/flet-web-1.1.4
-ExecStart=/home/senpai/Desktop/ProXgress/.venv/bin/flet run --web --host * --port 8550 gui.py
+ExecStart=/home/senpai/Desktop/ProXgress/.venv/bin/flet run --web --host 0.0.0.0 --port 8550 gui.py
 Restart=on-failure
 RestartSec=5
 

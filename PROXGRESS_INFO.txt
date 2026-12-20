@@ -72,7 +72,7 @@ ProXgress/
      downloaded once from Flet's GitHub release (flet-web.tar.gz, v1.1.4)
      and unpacked to ~/.local/share/flet-web-1.1.4 (outside the project).
      Another computer needs the same download. Then, in the project folder:
-       FLET_WEB_PATH=~/.local/share/flet-web-1.1.4 .venv/bin/flet run --web --host "*" --port 8550 gui.py
+       FLET_WEB_PATH=~/.local/share/flet-web-1.1.4 .venv/bin/flet run --web --host 0.0.0.0 --port 8550 gui.py
      On the phone (same Wi-Fi): http://<the Pi's address>:8550
      (hostname -I on the Pi shows its address). Stop it with Ctrl+C.
      SIGN-IN (2026-12-19, Claude, at Joseph's request): in the browser the
@@ -104,7 +104,9 @@ ProXgress/
      Don't stop it with pkill -f "flet run": flet run starts gui.py as a
      separate process, which keeps running and holding the port. systemctl
      stop ends both. Tested 2026-12-19 without a terminal and with a bare
-     environment (HTTP 200); systemd-analyze verify passes.
+     environment (HTTP 200); systemd-analyze verify passes. Installed by
+     Joseph and survived a reboot (2026-12-19). --host 0.0.0.0 (IPv4 only):
+     the Pi has a public IPv6 address, so the server doesn't listen on IPv6.
      It's still plain http (not encrypted): home/own network only; never
      forward the port on the router. Putting it on the internet needs a
      host and https: Joseph's decision (client data would be on a server).
