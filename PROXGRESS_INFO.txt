@@ -46,7 +46,10 @@ ProXgress/
   proxgress.service     starts the web version at boot (systemd)
   WEB_SERVER.txt        how to use the web server and the boot service
   assets/               the web version's icons: favicon.png (browser tab), icons/
-                        (home screen) and manifest.json (name "ProXgress")
+                        (home screen), manifest.json (name "ProXgress") and
+                        index.html (Flet's page with "?v=2" on the icon
+                        addresses; bump to ?v=3 when the icons change, or
+                        browsers keep showing the old saved ones)
   gui.py                desktop app:   python gui.py
   check_*.py            self-check scripts, one per part of the app
   fake_pdf.py           builds made-up test PDFs for the import checks
@@ -891,7 +894,9 @@ Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos, 
             Wi-Fi), hardened service sandbox, rpcbind off. Own browser tab
             and home-screen icon ("PX": white P, brand-red X, dark square;
             assets/, served via ft.run(assets_dir=...)), home-screen name
-            "ProXgress" instead of "Flet".
+            "ProXgress" instead of "Flet". Browsers kept the old Flet icon
+            (saved copy), so the icon addresses now end in "?v=2"
+            (assets/index.html + manifest.json) to force a fresh download.
 
 
 -------------------------------------------------------------------------------

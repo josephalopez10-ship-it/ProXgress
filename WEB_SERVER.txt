@@ -15,6 +15,11 @@ Pi boots.
     - Sign in with your name and password.
     - Tip: use "Add to Home screen" in the browser menu to get an icon
       (a "PX" icon named ProXgress; the same "PX" is the browser tab icon).
+    - Still see the old Flet icon? The browser saved the old one. Reload the
+      page; if it sticks, clear the site's data (Chrome: the icon left of
+      the address > Site settings > Clear data) and on a phone remove and
+      re-add the home-screen shortcut. If the icons are ever changed again,
+      change "?v=2" to "?v=3" in assets/index.html and assets/manifest.json.
 
   The old home address (http://192.168.0.203:8550) no longer works, on
   purpose: on the home Wi-Fi the connection wasn't encrypted, so anyone on
