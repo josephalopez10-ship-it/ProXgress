@@ -326,11 +326,18 @@ Structure: a ProXgressApp class with a NavigationRail:
              Export CSV buttons (Export greyed out when there are no items)
   Items      search box, filter chips (all/doors/loose devices/cameras/
              not complete/constrained; a door shows under Constrained when
-             one of its devices is), list capped at 200 rows, click a row to open
-             the detail panel; Add item button.
+             one of its devices is), click a row to open the detail panel; Add
+             item button.
+             PAGES (2026-12-19, Claude, at Joseph's request): the list shows
+             100 rows a page (PAGE_SIZE) with < Page 2 of 29 > buttons under
+             the count ("101-200 of 2823 items"); the pager hides when all
+             fits on one page. A new search or filter goes back to page 1;
+             a new page starts scrolled to the top. (Before: capped at 200
+             rows with "Search to narrow it down" and no way past them.)
              SELECT MODE (2026-12-19, Claude): the Select button beside the
              count turns rows into tick boxes (a tap ticks instead of
-             opening); "Select all shown" ticks what the search/filter show;
+             opening); "Select all shown" ticks this page's rows (and keeps
+             ticks from other pages, so page through to tick more);
              one button per stage sets every ticked item at once (a door
              takes its devices with it, except to Constrained), saves once,
              and offers Undo for the lot. Done leaves Select mode.
@@ -516,11 +523,11 @@ Status on 2026-12-19 (after CAD removal and ideas 1-8):
   check_loose.py     59 pass   (loose devices, unique device IDs, moving devices)
   check_names.py     30 pass   (was check_cad.py: names, View item dates,
                                 standard devices by hand)
-  check_gui.py       209 pass  (no window opens)
+  check_gui.py       217 pass  (no window opens)
   check_history.py   33 pass   (step 9 dates + weekly_completions)
   check_backup.py    27 pass   (step 10: backups; temp folders only)
   check_bulk.py      12 pass   (bulk stage changes, model + terminal)
-  Total: 691 pass, 0 fail.
+  Total: 699 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -634,6 +641,10 @@ Status on 2026-12-19 (after CAD removal and ideas 1-8):
             for loose devices. Real-window test at phone size on made-up
             data: chart labels and the device panel's buttons were fixed to
             fit. 691 checks pass. Photos were started and put off.
+            Pages on the Items list (Claude, at Joseph's request "view
+            different pages without having to search"): 100 rows a page,
+            Previous/Next buttons. 8 new GUI checks; tried in a real phone-
+            size window on 250 made-up cameras. 699 checks pass.
 
 
 -------------------------------------------------------------------------------

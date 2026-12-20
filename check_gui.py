@@ -55,6 +55,10 @@ class FakePage:
         if self.dialogs:
             self.dialogs.pop()
 
+    def run_task(self, handler, *args, **kwargs):
+        """(2026-12-19) Flet runs an async job in the background. Here: just count it."""
+        self.tasks = getattr(self, "tasks", 0) + 1
+
 
 TEMP = Path(tempfile.mkdtemp())
 
@@ -268,8 +272,89 @@ try:
         app.open_project("BIG")
         app.go_to(2)
         return len(app.item_list.controls), app.count_text.value
-    check("a big job draws only the first 200 rows", big_job,
-          (200, "Showing the first 200 of 250. Search to narrow it down."))
+    check("a big job draws only the first page of 100 rows", big_job,
+          (100, "1-100 of 250 items"))
+
+    print("\n--- pages on the Items list (2026-12-19) ---")
+
+    def big_app():
+        app, page = make_app()
+        project = Project("BIG")
+        for n in range(250):
+            project.add_camera(Camera(f"CAM-{n}"))
+        storage.save_project(project, TEMP)
+        app.open_project("BIG")
+        app.go_to(2)
+        return app, page
+
+    def pager_state(app):
+        return (app.pager.visible, app.page_text.value, app.prev_button.disabled,
+                app.next_button_page.disabled, app.count_text.value,
+                app.item_list.controls[0].title.value if app.item_list.controls else None)
+
+    def first_page():
+        app, page = big_app()
+        return pager_state(app)
+    check("page 1: pager shown, Previous off, Next on", first_page,
+          (True, "Page 1 of 3", True, False, "1-100 of 250 items", "CAM-0"))
+
+    def next_page():
+        app, page = big_app()
+        app.next_button_page.on_click(None)
+        return pager_state(app), len(app.item_list.controls), page.tasks
+    check("Next shows rows 101-200 and scrolls to the top", next_page,
+          ((True, "Page 2 of 3", False, False, "101-200 of 250 items", "CAM-100"), 100, 1))
+
+    def last_page():
+        app, page = big_app()
+        app.next_button_page.on_click(None)
+        app.next_button_page.on_click(None)
+        app.next_button_page.on_click(None)          # one too many: stays on the last page
+        return pager_state(app), len(app.item_list.controls)
+    check("the last page has the 50 left over, and Next is off", last_page,
+          ((True, "Page 3 of 3", False, True, "201-250 of 250 items", "CAM-200"), 50))
+
+    def previous_page():
+        app, page = big_app()
+        app.next_button_page.on_click(None)
+        app.prev_button.on_click(None)
+        app.prev_button.on_click(None)               # one too many: stays on page 1
+        return app.page_text.value
+    check("Previous goes back and stops at page 1", previous_page, "Page 1 of 3")
+
+    def search_resets_page():
+        app, page = big_app()
+        app.next_button_page.on_click(None)
+        app.search_field.value = "CAM-24"
+        app.on_search(FakeEvent(app.search_field))
+        return pager_state(app)
+    check("a search goes back to page 1 (and hides the pager if it fits)", search_resets_page,
+          (False, "Page 1 of 1", True, True, "11 items", "CAM-24"))
+
+    def filter_resets_page():
+        app, page = big_app()
+        app.next_button_page.on_click(None)
+        app.set_filter("Camera")
+        return app.page_number, app.page_text.value
+    check("a filter chip goes back to page 1", filter_resets_page, (0, "Page 1 of 3"))
+
+    def small_job_no_pager():
+        app, page = site_app()
+        app.go_to(2)
+        return app.pager.visible, app.count_text.value
+    check("a small job has no pager", small_job_no_pager, (False, "3 items"))
+
+    def select_all_on_page():
+        app, page = big_app()
+        app.toggle_selecting(None)
+        app.next_button_page.on_click(None)
+        app.choose_all_shown(None)
+        first = [item.name for item in app.chosen][:1], len(app.chosen)
+        app.prev_button.on_click(None)
+        app.choose_all_shown(None)                   # adds page 1 to the ticks already there
+        return first, len(app.chosen)
+    check("Select all shown ticks this page, and adds to earlier ticks", select_all_on_page,
+          ((["CAM-100"], 100), 200))
 
     print("\n--- 8d: clicking a row (item_tile) ---")
 

@@ -265,7 +265,8 @@ from proxgress.models import Camera, Device, Door, Project
 FILTERS = {"All": "All", "Door": "Doors", "Device": "Loose devices", "Camera": "Cameras",
            "Not complete": "Not complete", "Constrained": "Constrained"}   # filter key -> the chip's label
 KIND_ICONS = {"Door": ft.Icons.DOOR_FRONT_DOOR, "Device": ft.Icons.SENSORS, "Camera": ft.Icons.VIDEOCAM}
-SHOW_LIMIT = 200    # the most rows the Items page draws at once (a big job has thousands)
+PAGE_SIZE = 100     # rows per page on the Items page (a big job has thousands). Was
+                    # SHOW_LIMIT = 200 with no way past it; pages added 2026-12-19 (Claude).
 PHONE_WIDTH = 700   # step 8j: a window narrower than this (in pixels) gets the phone layout
                     # (phones are about 360-430 wide; a small laptop window is still 800+)
 
@@ -360,6 +361,7 @@ class ProXgressApp:
         self.extra_added = []       # (2026-12-19) standard devices the last Add item brought along
         self.selecting = False      # (2026-12-19) the Items page's Select mode (bulk stage changes)
         self.chosen = []            # (2026-12-19) the items ticked in Select mode, in tick order
+        self.page_number = 0        # (2026-12-19) which page of the Items list, counting from 0
         self.pending_rows = None    # step 8e: rows read by the import preview, waiting for "Import"
         self.replace_ok = False     # step 8f: True once the "already exists" warning has been shown
         self.add_kind = "Door"      # step 8g: which chip is selected in the Add item pop-up
@@ -801,12 +803,20 @@ class ProXgressApp:
         # The Select button sits beside the count; the bar under them appears in Select mode.
         self.select_button = ft.TextButton("Select", icon=ft.Icons.CHECKLIST, on_click=self.toggle_selecting)
         self.bulk_bar = ft.Column(spacing=8, visible=False)    # filled in by refresh_bulk_bar
+        # (2026-12-19, Claude) Pages: < Page 2 of 29 >. Hidden when everything fits on one page.
+        self.prev_button = ft.IconButton(ft.Icons.CHEVRON_LEFT, tooltip="Previous page",
+                                         on_click=lambda e: self.go_to_page(self.page_number - 1))
+        self.next_button_page = ft.IconButton(ft.Icons.CHEVRON_RIGHT, tooltip="Next page",
+                                              on_click=lambda e: self.go_to_page(self.page_number + 1))
+        self.page_text = ft.Text()
+        self.pager = ft.Row([self.prev_button, self.page_text, self.next_button_page],
+                            alignment=ft.MainAxisAlignment.CENTER, spacing=4)
         # Step 8j: the search box, chips and count in one Column, so fit_items_page can hide
         # all three at once (on a phone, while the panel is open).
         self.list_tools = ft.Column([self.search_field, self.chips,
                                      ft.Row([self.count_text, self.select_button],
                                             alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-                                     self.bulk_bar], spacing=12)
+                                     self.pager, self.bulk_bar], spacing=12)
         self.item_list = ft.ListView(spacing=2, expand=True)   # empty for now: refresh_items fills it
         # Step 8d: the detail panel, on the right of the list. visible=False hides it until
         # an item is clicked; show_detail fills it and shows it.
@@ -836,6 +846,7 @@ class ProXgressApp:
 
     def set_filter(self, key):
         self.filter = key
+        self.page_number = 0                   # (2026-12-19) a new filter starts at page 1
         # zip pairs each chip on screen with its key ("All", "Door", ...), in the same order.
         for chip, chip_key in zip(self.chips.controls, FILTERS):
             chip.selected = chip_key == key        # only the clicked chip stays selected
@@ -844,13 +855,23 @@ class ProXgressApp:
     def refresh_items(self):
         """Redraw the list from self.search_text and self.filter. Every change ends here."""
         found = self.matching_items()
-        # Replace ALL the rows at once. found[:SHOW_LIMIT] = only the first 200, so a job
-        # with thousands of items stays quick to draw.
-        self.item_list.controls = [self.item_tile(item) for item in found[:SHOW_LIMIT]]
-        if len(found) > SHOW_LIMIT:
-            self.count_text.value = f"Showing the first {SHOW_LIMIT} of {len(found)}. Search to narrow it down."
+        # (2026-12-19, Claude) Only ONE PAGE of rows is drawn, so a job with thousands of items
+        # stays quick. Page 0 is found[0:100], page 1 is found[100:200], and so on.
+        # -(-a // b) is "a divided by b, rounded UP": 250 items -> 3 pages. max(1, ...): an
+        # empty list still has one (empty) page.
+        pages = max(1, -(-len(found) // PAGE_SIZE))
+        self.page_number = min(self.page_number, pages - 1)   # e.g. the list shrank after a delete
+        start = self.page_number * PAGE_SIZE
+        shown = found[start:start + PAGE_SIZE]
+        self.item_list.controls = [self.item_tile(item) for item in shown]
+        if pages > 1:                          # "101-200 of 2823 items"
+            self.count_text.value = f"{start + 1}-{start + len(shown)} of {len(found)} items"
         else:
             self.count_text.value = f"{len(found)} items"
+        self.pager.visible = pages > 1
+        self.page_text.value = f"Page {self.page_number + 1} of {pages}"
+        self.prev_button.disabled = self.page_number == 0
+        self.next_button_page.disabled = self.page_number >= pages - 1
         self.refresh_bulk_bar()                # (2026-12-19) "N selected" and the stage buttons
         self.page.update()                     # send the new rows and count to the screen
 
@@ -979,9 +1000,20 @@ class ProXgressApp:
         self.refresh_items()
 
     def choose_all_shown(self, e):
-        """"Select all shown": tick every row the search and filter show (up to the 200 drawn)."""
-        self.chosen = self.matching_items()[:SHOW_LIMIT]
+        """"Select all shown": tick every row on the current page (what the search, filter and
+        page show). To tick more, tick this page, go to the next, and Select all shown again."""
+        start = self.page_number * PAGE_SIZE
+        on_page = self.matching_items()[start:start + PAGE_SIZE]
+        self.chosen += [item for item in on_page if item not in self.chosen]   # adds, never removes
         self.refresh_items()
+
+    def go_to_page(self, number):
+        """(2026-12-19, Claude) The < and > buttons: show another page of the list, from the top."""
+        self.page_number = max(0, number)      # refresh_items keeps it below the last page
+        self.refresh_items()
+        # Back to the top row of the new page. scroll_to is async in Flet 1.1 (it waits for the
+        # app to answer), so page.run_task starts it in the background instead of us waiting.
+        self.page.run_task(self.item_list.scroll_to, offset=0)
 
     def refresh_bulk_bar(self):
         """Fill in the bar under the count: how many are ticked, Select all shown, and one
@@ -1030,6 +1062,7 @@ class ProXgressApp:
             2. call self.refresh_items()   (it redraws the list AND calls page.update())
         """
         self.search_text = e.control.value     # e.control = the search box; .value = its text
+        self.page_number = 0                   # (2026-12-19) a new search starts at page 1
         self.refresh_items()
 
     # ---------- Detail panel (step 8d) ----------
