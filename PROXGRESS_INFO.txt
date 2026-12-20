@@ -74,9 +74,10 @@ ProXgress/
      downloaded once from Flet's GitHub release (flet-web.tar.gz, v1.1.4)
      and unpacked to ~/.local/share/flet-web-1.1.4 (outside the project).
      Another computer needs the same download. Then, in the project folder:
-       FLET_WEB_PATH=~/.local/share/flet-web-1.1.4 .venv/bin/flet run --web --host 0.0.0.0 --port 8550 gui.py
-     On the phone (same Wi-Fi): http://<the Pi's address>:8550
-     (hostname -I on the Pi shows its address). Stop it with Ctrl+C.
+       FLET_WEB_PATH=~/.local/share/flet-web-1.1.4 .venv/bin/flet run --web --host 100.90.146.11 --port 8550 gui.py
+     On the phone (Tailscale on): http://raspberrypi:8550 (since
+     2026-12-19 it only listens on the Pi's Tailscale address, see below).
+     Stop it with Ctrl+C.
      SIGN-IN (2026-12-19, Claude, at Joseph's request): in the browser the
      app asks for a name and password first (the desktop window doesn't).
      Make accounts on the Pi, in the project folder:
@@ -97,7 +98,7 @@ ProXgress/
      proxgress.service runs the web version as a systemd service (as
      senpai, restarts itself 5 s after a crash). Since 2026-12-19 it runs
      ".venv/bin/python gui.py" with FLET_FORCE_WEB_SERVER=true,
-     FLET_SERVER_IP=0.0.0.0, FLET_SERVER_PORT=8550 (not "flet run", which
+     FLET_SERVER_IP=100.90.146.11, FLET_SERVER_PORT=8550 (not "flet run", which
      restarted the app on every saved edit, cutting off every phone). Install once (Joseph runs
      the sudo commands):
        sudo cp proxgress.service /etc/systemd/system/
@@ -110,8 +111,17 @@ ProXgress/
      Always stop/start it with systemctl. Tested 2026-12-19 without a
      terminal and with a bare environment (HTTP 200); systemd-analyze
      verify passes. Installed by Joseph and survived a reboot (2026-12-19).
-     0.0.0.0 = IPv4 only: the Pi has a public IPv6 address, so the server
-     doesn't listen on IPv6. gui.py raises the web server's limit on one
+     SECURITY FIXES (2026-12-19, Claude, at Joseph's request, after a
+     review): (1) TAILSCALE ONLY: FLET_SERVER_IP is the Pi's Tailscale
+     address (100.90.146.11), not 0.0.0.0, so the plain-http app is only
+     reachable through Tailscale's encryption, at home too; the home Wi-Fi
+     address no longer works. The unit waits for tailscaled and retries
+     forever (StartLimitIntervalSec=0). (2) HARDENED unit: NoNewPrivileges
+     (no sudo), ProtectSystem=strict + ProtectHome=read-only with only
+     data/ writable, PrivateTmp, PrivateDevices, kernel/cgroup/clock
+     protection, no capabilities, UMask 0077; tested as a user unit: data/
+     writable, project folder/home//etc and sudo blocked. (3) rpcbind (NFS
+     helper, port 111, unused) disabled by Joseph. Never IPv6. gui.py raises the web server's limit on one
      message from 16 MB to 128 MB (raise_message_limit) so big photos fit.
      It's still plain http (not encrypted): home/own network only; never
      forward the port on the router. AWAY FROM HOME: Tailscale (set up by

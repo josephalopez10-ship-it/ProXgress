@@ -11,16 +11,22 @@
 #   sudo systemctl disable --now proxgress   turn auto-start off
 #   journalctl -u proxgress -e          its messages and errors
 #
-# Home network only: never port-forward this (plain http).
-# FLET_SERVER_IP=0.0.0.0 = IPv4 only (2026-12-19): the Pi has a public IPv6 address,
-# so the server doesn't listen on IPv6.
+# Never port-forward this (plain http).
+# TAILSCALE ONLY (2026-12-19): FLET_SERVER_IP is the Pi's Tailscale address, so the app
+# is only reachable through Tailscale, which encrypts everything, at home too. Phones use
+# http://raspberrypi:8550 with the Tailscale app on. (Before: 0.0.0.0, the home Wi-Fi,
+# where passwords and job data travelled unencrypted.)
+# HARDENED (2026-12-19): even if the app were broken into, it can't gain more rights
+# (no sudo), can't change the system, and can only write in data/.
 # Don't run the desktop app or the terminal app while this is running:
 # the web version keeps projects in memory and would overwrite their edits.
 
 [Unit]
 Description=ProXgress web server
-After=network-online.target
-Wants=network-online.target
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
+# Keep retrying at boot until Tailscale has its address (a failed start retries in 5 s).
+StartLimitIntervalSec=0
 
 [Service]
 User=senpai
@@ -30,11 +36,31 @@ Environment=FLET_WEB_PATH=/home/senpai/.local/share/flet-web-1.1.4
 # every time a code file was saved, cutting off every phone (and running half-edited code).
 # Now code changes only take effect on: sudo systemctl restart proxgress
 Environment=FLET_FORCE_WEB_SERVER=true
-Environment=FLET_SERVER_IP=0.0.0.0
+Environment=FLET_SERVER_IP=100.90.146.11
 Environment=FLET_SERVER_PORT=8550
 ExecStart=/home/senpai/Desktop/ProXgress/.venv/bin/python gui.py
 Restart=on-failure
 RestartSec=5
+# --- hardening ---
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/senpai/Desktop/ProXgress/data
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

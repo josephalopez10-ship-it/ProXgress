@@ -1,27 +1,25 @@
 ===============================================================================
                      ProXgress web server: how to use it
 ===============================================================================
-Written 2026-12-19. The web server lets phones on your home Wi-Fi use
-ProXgress in their browser. It now starts by itself when the Pi boots.
+Written 2026-12-19. The web server lets phones use ProXgress in their
+browser, through Tailscale only (at home too). It starts by itself when the
+Pi boots.
 
 
 1. OPENING IT ON A PHONE
 -------------------------------------------------------------------------------
-  - Connect the phone to the same Wi-Fi as the Pi.
-  - In the phone's browser go to:   http://192.168.0.203:8550
-    (If that stops working, the Pi's address may have changed. On the Pi,
-    run  hostname -I  and use the first number it shows.)
-  - Sign in with your name and password.
-  - Tip: use "Add to Home screen" in the browser menu to get an icon.
-
-  Away from home (job site, mobile data), through Tailscale (set up
-  2026-12-19):
+  Everywhere, at home AND on site (since 2026-12-19, Tailscale only):
     - Make sure the Tailscale app on the phone is switched on.
     - Go to:   http://raspberrypi:8550
       (or the Pi's Tailscale number:  http://100.90.146.11:8550)
-    - Tailscale encrypts everything between the phone and the Pi.
-  Never open port 8550 on the router. Tailscale is the only way in from
-  outside the home.
+    - Sign in with your name and password.
+    - Tip: use "Add to Home screen" in the browser menu to get an icon.
+
+  The old home address (http://192.168.0.203:8550) no longer works, on
+  purpose: on the home Wi-Fi the connection wasn't encrypted, so anyone on
+  that Wi-Fi could have read passwords and job data. Tailscale encrypts
+  everything between the phone and the Pi.
+  Never open port 8550 on the router.
 
 
 2. ACCOUNTS
@@ -68,11 +66,20 @@ ProXgress in their browser. It now starts by itself when the Pi boots.
   What the service runs (changed 2026-12-19, see below):
     .venv/bin/python gui.py
   with these settings, which make it serve the web version on port 8550:
-    FLET_FORCE_WEB_SERVER=true  FLET_SERVER_IP=0.0.0.0  FLET_SERVER_PORT=8550
+    FLET_FORCE_WEB_SERVER=true  FLET_SERVER_IP=100.90.146.11  FLET_SERVER_PORT=8550
   It runs as your user (senpai), from the project folder.
-  0.0.0.0 means IPv4 only (changed from * on 2026-12-19). The Pi has a
-  public IPv6 address, so the server doesn't listen on IPv6. Phones use
-  the 192.168.0.203 address, which is IPv4, so nothing else changed.
+  100.90.146.11 is the Pi's Tailscale address (changed 2026-12-19; before
+  that it was 0.0.0.0, every IPv4 address, which included the home Wi-Fi).
+  It never listens on IPv6. At boot it waits for Tailscale, retrying every
+  5 seconds until Tailscale has its address.
+
+  Hardening (2026-12-19): the service runs in a sandbox. It can only
+  write in data/ (projects, photos, exports, backups, accounts), can't use
+  sudo or gain any other rights, can't change system files, and has its
+  own private /tmp. New files it makes are readable only by you. So even
+  if someone found a hole in the app, they couldn't take over the Pi.
+  (Tested 2026-12-19: write in data/ allowed; project folder, home, /etc
+  and sudo all blocked.)
 
   Why not "flet run" any more: flet run restarts the app every time a code
   file is saved. With the server always on, every edit or git pull cut off
@@ -115,7 +122,7 @@ ProXgress in their browser. It now starts by itself when the Pi boots.
   - Don't start the server by hand while the service is running. Port 8550
     would already be in use, so the second copy fails.
     To test by hand: sudo systemctl stop proxgress, then run (Ctrl+C stops it)
-      FLET_WEB_PATH=~/.local/share/flet-web-1.1.4 .venv/bin/flet run --web --host 0.0.0.0 --port 8550 gui.py
+      FLET_WEB_PATH=~/.local/share/flet-web-1.1.4 .venv/bin/flet run --web --host 100.90.146.11 --port 8550 gui.py
     (flet run is handy while editing: it reloads on every save), then
     sudo systemctl start proxgress.
   - Home network only. Never port-forward. The data describes client
@@ -138,10 +145,16 @@ ProXgress in their browser. It now starts by itself when the Pi boots.
 8. IF IT DOESN'T WORK
 -------------------------------------------------------------------------------
   Page won't load on the phone:
-    1. Is the phone on the home Wi-Fi (not mobile data)?
+    1. Is Tailscale switched on, on the phone?
     2. systemctl status proxgress: does it say active (running)?
-    3. hostname -I: has the Pi's address changed?
+    3. tailscale status: is the Pi connected? (tailscale ip -4 should
+       show 100.90.146.11. If it ever changes, put the new address in
+       proxgress.service and reinstall it, section 7.)
     4. journalctl -u proxgress -e: read the last error.
+
+  The log says "error while attempting to bind" over and over:
+    Tailscale isn't up yet (it retries every 5 seconds), or the Pi's
+    Tailscale address changed (see 3 above). sudo tailscale up reconnects.
 
   Status says "failed" or keeps restarting:
     journalctl -u proxgress -e shows why. A common cause is a mistake in
@@ -161,8 +174,10 @@ ProXgress in their browser. It now starts by itself when the Pi boots.
     after a reboot with no terminal open. To reboot while logged into the
     desktop, use the menu's Restart (or: sudo systemctl reboot -i, since
     plain sudo reboot is blocked by the desktop session).
-  - (Done 2026-12-19) IPv4 only: FLET_SERVER_IP=0.0.0.0 in proxgress.service, so
-    the server no longer listens on the Pi's public IPv6 address.
+  - (Done 2026-12-19) IPv4 only: the server no longer listens on the Pi's
+    public IPv6 address.
+  - (Done 2026-12-19) Tailscale only, the service hardened, and rpcbind
+    (an unused file-sharing service open to the network) turned off.
   - (Done 2026-12-19) Tailscale: works on site. See section 10.
 
 
@@ -173,9 +188,9 @@ ProXgress in their browser. It now starts by itself when the Pi boots.
   Set up by Joseph on 2026-12-19: the Pi (raspberrypi, 100.90.146.11) and
   his phone are on it.
 
-  - Tailscale starts by itself when the Pi boots. Nothing in ProXgress
-    changed: the server already listens on all IPv4 addresses, and that
-    includes Tailscale's.
+  - Tailscale starts by itself when the Pi boots. Since 2026-12-19 the
+    server listens ONLY on the Pi's Tailscale address, so Tailscale is the
+    only way in, at home too.
   - Key expiry is turned off for the Pi, so it doesn't drop off after 180
     days. (Admin page: login.tailscale.com/admin/machines)
   - Tailscale's company sees device names and connection times, but not
