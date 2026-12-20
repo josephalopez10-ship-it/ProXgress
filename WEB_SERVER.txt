@@ -185,6 +185,9 @@ Pi boots.
     after a reboot with no terminal open. To reboot while logged into the
     desktop, use the menu's Restart (or: sudo systemctl reboot -i, since
     plain sudo reboot is blocked by the desktop session).
+  - (Done 2026-12-20) Second reboot test, with the hardened service and
+    sign-in expiry: came up by itself 17 seconds after boot, Tailscale
+    address only, no restarts needed.
   - (Done 2026-12-19) IPv4 only: the server no longer listens on the Pi's
     public IPv6 address.
   - (Done 2026-12-19) Tailscale only, the service hardened, and rpcbind

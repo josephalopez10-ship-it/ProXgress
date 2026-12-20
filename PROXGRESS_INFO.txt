@@ -917,6 +917,7 @@ Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos, 
 2026-12-20  Sign-in expiry (12 hours; removed account or changed password
             signs that phone out within a minute). users.json no longer
             shows as a project; "users" can't be a project name. 915 checks.
+            Reboot test passed with the hardened service (up 17 s after boot).
 
 
 -------------------------------------------------------------------------------
