@@ -258,6 +258,7 @@ import asyncio
 import threading
 import time
 from datetime import date, timedelta
+from pathlib import Path
 
 import flet as ft
 
@@ -2539,6 +2540,13 @@ def raise_message_limit(limit=MESSAGE_LIMIT):
     uvicorn.Config.__init__ = config_with_limit
 
 
+# (2026-12-19, Claude, at Joseph's request) The browser tab icon, the phone's home-screen
+# icon and its name ("ProXgress", not "Flet") come from assets/: favicon.png, icons/ and
+# manifest.json. Flet looks there first, before its own web files. The icons are "PX":
+# a white P and the brand-red X, on the app's dark background.
+ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+
+
 if __name__ == "__main__":
     raise_message_limit()
-    ft.run(main)        # open the window and wait for clicks (returns when you close it)
+    ft.run(main, assets_dir=str(ASSETS_DIR))   # open the window and wait for clicks

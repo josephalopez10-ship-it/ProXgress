@@ -45,6 +45,8 @@ ProXgress/
   main.py               terminal app:  python main.py
   proxgress.service     starts the web version at boot (systemd)
   WEB_SERVER.txt        how to use the web server and the boot service
+  assets/               the web version's icons: favicon.png (browser tab), icons/
+                        (home screen) and manifest.json (name "ProXgress")
   gui.py                desktop app:   python gui.py
   check_*.py            self-check scripts, one per part of the app
   fake_pdf.py           builds made-up test PDFs for the import checks
@@ -885,6 +887,11 @@ Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos, 
             on the dashboard (photos refused under 500 MB). Copying backups
             to another computer skipped (no other computer). Removed every
             web account except joseph. 894 checks pass.
+            Security review fixes: Tailscale only (no plain http on the home
+            Wi-Fi), hardened service sandbox, rpcbind off. Own browser tab
+            and home-screen icon ("PX": white P, brand-red X, dark square;
+            assets/, served via ft.run(assets_dir=...)), home-screen name
+            "ProXgress" instead of "Flet".
 
 
 -------------------------------------------------------------------------------

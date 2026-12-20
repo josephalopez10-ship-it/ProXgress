@@ -13,7 +13,8 @@ Pi boots.
     - Go to:   http://raspberrypi:8550
       (or the Pi's Tailscale number:  http://100.90.146.11:8550)
     - Sign in with your name and password.
-    - Tip: use "Add to Home screen" in the browser menu to get an icon.
+    - Tip: use "Add to Home screen" in the browser menu to get an icon
+      (a "PX" icon named ProXgress; the same "PX" is the browser tab icon).
 
   The old home address (http://192.168.0.203:8550) no longer works, on
   purpose: on the home Wi-Fi the connection wasn't encrypted, so anyone on
