@@ -636,6 +636,22 @@ GUI build steps:
 
   ACCOUNTS (2026-12-19): at Joseph's request every web account except
   joseph was removed (newtech1, testtech) with proxgress.users remove.
+
+  SIGN-IN EXPIRY (2026-12-20, Claude, at Joseph's request; fix #4 of the
+  security review). gui.py: SIGN_IN_HOURS = 12, CHECK_SECONDS = 60. Each
+  signed-in phone runs watch_sign_in in the background (page.run_task);
+  every minute sign_in_problem() says if the sign-in is too old, the
+  account was removed, or its password hash changed since sign-in. Then
+  sign_out(reason) closes any pop-up and shows the sign-in screen with the
+  reason (show_sign_in(note)). The Sign out button and Flet closing the
+  session (page.on_close) cancel the check. Desktop window: no check.
+    - Tested in headless Chromium with a made-up account: removing it sent
+      the browser back to the sign-in screen within seconds.
+  USERS.JSON IS NOT A PROJECT (2026-12-20): list_projects showed data/
+  users.json as a project called "users", and a new project "users" would
+  have overwritten the accounts. storage.NOT_PROJECTS = {"users"}: left out
+  of the list, refused by project_path, New project (GUI and terminal).
+    - check_expiry.py: 21 checks.
     - check_who.py: 31 checks (incl. two threads at once and the app's
       handlers). check_weekly.py expectations gained the Who column.
     (The "Completed on" CSV column was added 2026-12-19, see section 8.)
@@ -740,7 +756,8 @@ Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos, 
   check_photos.py    47 pass   (photos: saving, items, report, backups, app)
   check_who.py       31 pass   (who changed what: model, display, weekly, app)
   check_areas.py     19 pass   (cameras by switch closet, free space)
-  Total: 894 pass, 0 fail.
+  check_expiry.py    21 pass   (sign-in expiry, users.json not a project)
+  Total: 915 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -897,6 +914,9 @@ Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos, 
             "ProXgress" instead of "Flet". Browsers kept the old Flet icon
             (saved copy), so the icon addresses now end in "?v=2"
             (assets/index.html + manifest.json) to force a fresh download.
+2026-12-20  Sign-in expiry (12 hours; removed account or changed password
+            signs that phone out within a minute). users.json no longer
+            shows as a project; "users" can't be a project name. 915 checks.
 
 
 -------------------------------------------------------------------------------

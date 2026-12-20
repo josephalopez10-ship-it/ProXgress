@@ -32,13 +32,21 @@ from proxgress.models import Project
 # The data/ folder next to the proxgress/ package, wherever the app is installed.
 # __file__ is this file's own path; .parent goes up one folder.
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+# (2026-12-20, Claude) Other .json files the app keeps in data/ that are NOT projects:
+# users.json (the web sign-in accounts, proxgress/users.py). list_projects leaves them out,
+# and project_path refuses these names, so a project called "users" can never be created
+# and overwrite the accounts file.
+NOT_PROJECTS = {"users"}
 
 
 def project_path(name, folder=DATA_DIR):
     """Return the Path of a project's file.
     project_path("PHX53", Path("data"))  -> Path("data/PHX53.json")
+    (2026-12-20) A name in NOT_PROJECTS -> ValueError (that file is the app's, not a job's).
     Hint: one line, with / and an f-string.
     """
+    if name in NOT_PROJECTS:
+        raise ValueError(f"{name} is a name the app uses itself: pick another")
     return folder / f"{name}.json"
 
 
@@ -79,7 +87,8 @@ def list_projects(folder=DATA_DIR):
     """
     if not folder.exists():
         return []
-    return sorted(p.stem for p in folder.glob("*.json"))  # .stem returns the name of the file without the suffix
+    return sorted(p.stem for p in folder.glob("*.json")
+                  if p.stem not in NOT_PROJECTS)   # (2026-12-20) not users.json  # .stem returns the name of the file without the suffix
 
 
 # (2026-12-19, Claude, at Joseph's request) FREE SPACE. Photos slowly fill the Pi's drive;

@@ -375,6 +375,13 @@ MESSAGE_LIMIT = 128 * 1024 * 1024    # several photos picked at once come as ONE
 SAVE_LOCK = threading.Lock()
 FAILED_SIGN_INS = {}            # name -> (wrong tries in a row, time.time() of the last one)
 MAX_TRIES, LOCKOUT_SECONDS = 5, 300
+# (2026-12-20, Claude, at Joseph's request) SIGN-IN EXPIRY. A phone's sign-in now ends by
+# itself: SIGN_IN_HOURS after signing in, or as soon as that account is removed or its
+# password changed (python -m proxgress.users ...). Every CHECK_SECONDS each signed-in
+# phone asks sign_in_problem(); if there's a reason, it's sent back to the sign-in screen
+# with that reason. Before this, a phone stayed signed in until the service restarted.
+SIGN_IN_HOURS = 12
+CHECK_SECONDS = 60
 
 
 class ProXgressApp:
@@ -404,6 +411,15 @@ class ProXgressApp:
         self.can_manage = user is None or users.is_admin(user, folder)
         if shared:
             page.pubsub.subscribe(self.on_other_change)
+        # (2026-12-20) Sign-in expiry (see SIGN_IN_HOURS): when this sign-in started, and the
+        # account's password hash then, so a changed password can be noticed later.
+        self.signed_in_at = time.time()
+        self.password_hash = users.load_users(folder).get(user, {}).get("hash") if user else None
+        self.signed_out = False
+        self.watcher = None
+        if user:
+            self.watcher = page.run_task(self.watch_sign_in)
+            page.on_close = self.on_page_close
 
         # Window settings. The two themes are colour sets from theme.py; theme_mode picks one.
         page.title = "ProXgress"
@@ -681,12 +697,53 @@ class ProXgressApp:
         if self.selected is not None and self.rail.selected_index == 2:
             self.show_detail()
 
-    def sign_out(self, e):
-        """(2026-12-19) The Sign out button (web version): back to the sign-in screen."""
+    def sign_out(self, e, reason=""):
+        """(2026-12-19) The Sign out button (web version): back to the sign-in screen.
+        (2026-12-20) Also used when the sign-in ends by itself; reason is shown there."""
+        self.signed_out = True
+        if self.watcher is not None:
+            self.watcher.cancel()              # stop the expiry check (a no-op from inside it)
+            self.watcher = None
         self.page.pubsub.unsubscribe_all()
+        self.page.pop_dialog()                 # an open pop-up would stay over the sign-in screen
         self.page.controls.clear()
-        self.page.navigation_bar = self.page.appbar = self.page.on_resize = None
-        show_sign_in(self.page, self.folder)
+        self.page.navigation_bar = self.page.appbar = self.page.on_resize = self.page.on_close = None
+        show_sign_in(self.page, self.folder, reason)
+
+    def sign_in_problem(self, now=None):
+        """(2026-12-20) Why this sign-in should end now, as a message, or "" if it's fine:
+        too old (SIGN_IN_HOURS), the account removed, or its password changed."""
+        account = users.load_users(self.folder).get(self.user)
+        if account is None:
+            return "Your account was removed."
+        if account.get("hash") != self.password_hash:
+            return "Your password was changed. Sign in with the new one."
+        if (now or time.time()) - self.signed_in_at >= SIGN_IN_HOURS * 3600:
+            return f"Signed out after {SIGN_IN_HOURS} hours. Sign in again."
+        return ""
+
+    async def watch_sign_in(self):
+        """(2026-12-20) Runs in the background while a phone is signed in: every
+        CHECK_SECONDS, ends the sign-in if sign_in_problem() gives a reason."""
+        while not self.signed_out:
+            await asyncio.sleep(CHECK_SECONDS)
+            if self.signed_out:
+                return
+            reason = self.sign_in_problem()
+            if reason:
+                self.watcher = None            # this task is ending anyway
+                try:
+                    self.sign_out(None, reason)
+                except Exception:              # the phone went away meanwhile: nothing to show
+                    self.signed_out = True
+                return
+
+    def on_page_close(self, e):
+        """(2026-12-20) Flet closed this phone's session (gone for a while): stop the check."""
+        self.signed_out = True
+        if self.watcher is not None:
+            self.watcher.cancel()
+            self.watcher = None
 
     def new_project_dialog(self, e):
         # A pop-up box (AlertDialog) asking for a name. Its buttons get their own handlers.
@@ -702,6 +759,10 @@ class ProXgressApp:
                 return
             if name in storage.list_projects(self.folder):
                 name_field.error = f"{name} already exists"
+                self.page.update()
+                return
+            if name in storage.NOT_PROJECTS:                    # (2026-12-20) e.g. "users"
+                name_field.error = f"{name} is a name the app uses itself: pick another"
                 self.page.update()
                 return
             with SAVE_LOCK:                                     # (2026-12-19) see SAVE_LOCK
@@ -2461,17 +2522,18 @@ class ProXgressApp:
         self.page.show_dialog(ft.SnackBar(ft.Text(f"Deleted project {name}.")))
 
 
-def show_sign_in(page, folder=storage.DATA_DIR):
+def show_sign_in(page, folder=storage.DATA_DIR, note=""):
     """(2026-12-19, Claude, at Joseph's request) The web version's first screen: name and
     password (see proxgress/users.py). Right -> the app, shared with the other phones.
-    5 wrong tries in a row for a name lock it for 5 minutes."""
+    5 wrong tries in a row for a name lock it for 5 minutes.
+    (2026-12-20) note: why the last sign-in ended (shown under the boxes), or ""."""
     page.title = "ProXgress"
     page.theme, page.dark_theme = theme.light_theme(), theme.dark_theme()
     page.theme_mode = ft.ThemeMode.DARK
     page.padding = 0
     name_field = ft.TextField(label="Name", autofocus=True, width=300)
     password_field = ft.TextField(label="Password", password=True, can_reveal_password=True, width=300)
-    message = ft.Text(color=ft.Colors.ERROR)
+    message = ft.Text(note, color=ft.Colors.ERROR)
 
     def sign_in(e):
         name = users.clean_name(name_field.value or "")

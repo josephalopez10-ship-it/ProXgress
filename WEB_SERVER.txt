@@ -42,6 +42,11 @@ Pi boots.
   - Crew can't create or delete projects. Everything else works.
   - 5 wrong passwords in a row lock that name for 5 minutes.
   - Accounts take effect straight away. No restart needed.
+  - SIGN-IN EXPIRY (2026-12-20): a phone is signed out by itself 12 hours
+    after signing in, and within a minute if its account is removed or its
+    password changed (the sign-in screen says why). So for a lost phone or
+    someone leaving: "remove NAME" (or "password NAME") is enough.
+    Reloading the page always asks to sign in again, as before.
   - On 2026-12-19 every account except joseph was removed (newtech1 and
     testtech, at Joseph's request). Only joseph (admin) can sign in.
   - Every stage change made in the browser records the person's name: it

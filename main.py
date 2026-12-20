@@ -51,6 +51,9 @@ def new_project():
     if name in storage.list_projects():
         console.print(f"[red]{name} already exists[/red]")
         return
+    if name in storage.NOT_PROJECTS:              # (2026-12-20, Claude) e.g. "users": the accounts file
+        console.print(f"[red]{name} is a name the app uses itself: pick another[/red]")
+        return
     project = Project(name)
     storage.save_project(project)
     console.print(f"[green]Created {name}.[/green]")
