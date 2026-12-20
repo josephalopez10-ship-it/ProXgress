@@ -69,12 +69,12 @@ try:
     rows = lambda: reports.weekly_rows(make_project().all_items(), SAT)
     check("the week starts on Monday", lambda: rows()["start"], date(2026, 12, 14))
     check("completed this week, oldest first (door 101 followed its reader)", lambda: rows()["completed"],
-          [["KBO-0002", "Camera", "", "2026-12-15"], ["101", "Door", "", "2026-12-16"],
-           ["RDR-1", "CARD READER", "101", "2026-12-16"]])
+          [["KBO-0002", "Camera", "", "2026-12-15", ""], ["101", "Door", "", "2026-12-16", ""],
+           ["RDR-1", "CARD READER", "101", "2026-12-16", ""]])
     check("newly constrained: this week only, board left out, door not counted twice",
           lambda: rows()["constrained"],
-          [["004", "REX", "102", "Waiting on another trade: drywall", "2026-12-17"],
-           ["KBO-0003", "Camera", "", "No power", "2026-12-18"]])
+          [["004", "REX", "102", "Waiting on another trade: drywall", "2026-12-17", ""],
+           ["KBO-0003", "Camera", "", "No power", "2026-12-18", ""]])
     check("still open per kind", lambda: rows()["open"],
           [["Doors", 0, 0, 1, 1, 2, 0.5], ["Devices", 0, 0, 1, 1, 2, 0.5], ["Cameras", 1, 0, 2, 2, 5, 0.4]])
 

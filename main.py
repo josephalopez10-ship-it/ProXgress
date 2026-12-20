@@ -390,11 +390,13 @@ def view_item(project):
     # and its stage changes, newest first (the same list the GUI's panel shows).
     done_on = item.completed_on()
     if done_on is not None:
-        console.print(f"Completed on: {done_on.isoformat()}")
+        by = item.completed_by()                           # (2026-12-19)
+        console.print(f"Completed on: {done_on.isoformat()}" + (f" by {by}" if by else ""))
     if item.history:
         console.print("History:")
-        for day, stage in reversed(item.history[-5:]):     # the last 5, newest first
-            console.print(f"  {day}  {stage}")
+        for entry in reversed(item.history[-5:]):          # the last 5, newest first
+            who = models.entry_who(entry)                  # (2026-12-19) who, if recorded
+            console.print(f"  {entry[0]}  {entry[1]}" + (f"  ({who})" if who else ""))
     else:
         console.print("History: no dated stage changes yet")
     return False

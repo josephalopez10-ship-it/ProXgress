@@ -86,7 +86,8 @@ ProXgress/
        .venv/bin/python -m proxgress.users password NAME | remove NAME | list
      Accounts live in data/users.json (salted PBKDF2 hashes, never the
      passwords; readable only by the Pi's user). 5 wrong tries lock that
-     name for 5 minutes. Notes added in the browser start with "name: ".
+     name for 5 minutes. Notes added in the browser start with "name: ",
+     and every stage change records the name (see WHO CHANGED WHAT).
      Several phones at once: they share ONE copy of each project in the
      server, saves take turns, and the other phones redraw after a save, so
      nobody's changes are overwritten. (Changes made in the desktop window or
@@ -360,6 +361,8 @@ devices, 2 duplicates.
     one tab "This week": completed this week (with dates), newly
     constrained this week (with reason and date), still open per kind,
     all constrained by reason. reports.weekly_rows / export_weekly_xlsx.
+    (2026-12-19) A "Who" column on completed and newly constrained rows,
+    and "Completed this week, by person" (only when names were recorded).
   - Progress per kind (doors / devices / cameras): done, total, percent
   - Stage counts: how many items sit at each stage
   - EXCEL REPORT (2026-12-19, Claude, at Joseph's request): Export now
@@ -568,6 +571,30 @@ GUI build steps:
     week. Undo is logged as a change too (completed_on looks only at the
     LAST entry, so an undone Complete doesn't count).
     Later ideas: dates in the terminal app, a progress-over-time chart.
+
+  WHO CHANGED WHAT (2026-12-19, Claude, at Joseph's request, before his 4
+  coworkers start using the web version)
+    - A history entry gets a 3rd item, the name, when it's known:
+        ["2026-12-19", "Complete", "sam"]
+      Only when there is one, so older 2-item entries and files still work.
+      models.entry_who(entry) reads it ("" if none); item.completed_by().
+    - How the name gets there: models.CHANGED_BY is a ContextVar (a value
+      that belongs to the code running right now, so two phones changing
+      things at the same moment each get their own name, even in different
+      threads). The app wraps each change:
+          with self.as_me():      # = models.changes_by(self.user or "")
+              item.advance()
+      Wrapped in gui.py: next/back/tap a stage, Constrained, a device's
+      arrow, bulk changes and their Undo, Undo, add item, move device,
+      delete item, import (the last four can change a door's stage). A door
+      that follows its devices gets the same name automatically.
+    - Desktop window (nobody signs in) and terminal app: no name recorded.
+    - Shown: item panel History "Wed 16 Dec 2026 · Complete · sam";
+      terminal View item "Completed on: 2026-12-16 by sam" and "(sam)"
+      in History; weekly report (see section 8).
+    - Changes made before 2026-12-19 have no names.
+    - check_who.py: 31 checks (incl. two threads at once and the app's
+      handlers). check_weekly.py expectations gained the Who column.
     (The "Completed on" CSV column was added 2026-12-19, see section 8.)
 
   STEP 10: AUTOMATIC BACKUPS (set up 2026-12-19, at Joseph's request).
@@ -637,7 +664,8 @@ GUI build steps:
       "cancelled".
     - Tested in a real (headless) Chromium at phone size on made-up data:
       10.6 MB and 31.7 MB photos plus a non-picture at once, rotation, GPS
-      removed, caption, delete. Not yet tried on Joseph's phone.
+      removed, caption, delete. Then tried by Joseph on his phone (2026-12-19):
+      camera and gallery work.
     - check_photos.py: 47 checks (temp folder, fake picker; real data/ is
       never touched).
 
@@ -648,7 +676,7 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos):
+Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos, who):
   check_models.py    83 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
@@ -667,7 +695,8 @@ Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos):
   check_reimport.py  12 pass   (re-importing a revised drawing)
   check_web.py       26 pass   (accounts, sign-in, several phones at once)
   check_photos.py    47 pass   (photos: saving, items, report, backups, app)
-  Total: 844 pass, 0 fail.
+  check_who.py       31 pass   (who changed what: model, display, weekly, app)
+  Total: 875 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -809,6 +838,9 @@ Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos):
             and delete, Photos count in the report, in the backups. The
             boot service now runs python gui.py instead of flet run (no
             restart on every saved edit). 844 checks pass.
+            Who changed what: every stage change records the signed-in
+            name (History, terminal View item, weekly report "Who" and
+            "by person"). 875 checks pass.
 
 
 -------------------------------------------------------------------------------
@@ -848,8 +880,8 @@ Drawings and job data describe client security systems.
     (row "⚠ no devices", dashboard Needs attention, report Summary).
   - Progress by area: skipped (2026-12-19). The drawings give no locations;
     door numbers (floor) or camera switch closets could stand in for one.
-  - (Done 2026-12-19) Photos on items, including the backups. Still to try
-    on Joseph's real phone (camera and gallery). Photos can't be saved back
+  - (Done 2026-12-19) Photos on items, including the backups. Works on
+    Joseph's phone (camera and gallery). Photos can't be saved back
     to a phone from the app. Thumbnails are resent each time the panel
     redraws (small: about 3-20 KB each).
   - Backups live on the same SD card as the data. A copy to a USB stick

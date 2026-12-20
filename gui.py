@@ -285,7 +285,9 @@ def history_lines(item, most=5):
     """(Step 9, Claude) The item's last few stage changes, NEWEST first, as text:
         ["Tue 15 Dec 2026 · Complete", "Sun 13 Dec 2026 · In progress"]
     [-most:] takes the last `most` entries; reversed() walks them backwards."""
-    return [f"{short_date(day)} · {stage}" for day, stage in reversed(item.history[-most:])]
+    # (2026-12-19) An entry may have a 3rd item, who made the change: shown after the stage.
+    return [f"{short_date(entry[0])} · {entry[1]}" + (f" · {models.entry_who(entry)}" if models.entry_who(entry) else "")
+            for entry in reversed(item.history[-most:])]
 
 
 def is_blank_line(line):
@@ -1180,7 +1182,8 @@ class ProXgressApp:
     def finish_bulk(self, stage, reason=""):
         """apply_bulk's second half, after the reason pop-up when it's Constrained."""
         count = len(self.chosen)
-        changed = models.set_stage_many(self.chosen, stage, reason)
+        with self.as_me():                     # (2026-12-19) history records who
+            changed = models.set_stage_many(self.chosen, stage, reason)
         self.save()
         self.selecting = True                  # toggle_selecting flips it off and tidies up
         self.toggle_selecting(None)
@@ -1190,7 +1193,8 @@ class ProXgressApp:
 
     def undo_bulk(self, changed):
         """Undo's handler for a bulk change: put every item back, then save and redraw."""
-        models.undo_many(changed)
+        with self.as_me():
+            models.undo_many(changed)
         self.save()
         self.show_detail()
         self.refresh_items()
@@ -1208,6 +1212,12 @@ class ProXgressApp:
         self.refresh_items()
 
     # ---------- Detail panel (step 8d) ----------
+    def as_me(self):
+        """(2026-12-19, Claude) Wrap a change in  with self.as_me():  so its history entries
+        record who made it: the signed-in name in the web version, none in the desktop window
+        (see changes_by in models.py)."""
+        return models.changes_by(self.user or "")
+
     def save(self):
         """Write the open project to its file (with the .bak backup, as always).
         (2026-12-19) Saves take turns (SAVE_LOCK), and the other phones are told to redraw."""
@@ -1413,7 +1423,8 @@ class ProXgressApp:
     def constrain_item(self, item, reason):
         """The reason pop-up's Save: mark item Constrained with that reason, with Undo."""
         old, old_reason = item.stage, item.constraint   # BEFORE changing it: Undo needs them
-        item.constrain(reason)                 # a door device also makes its door Constrained (models.py)
+        with self.as_me():                     # (2026-12-19) history records who
+            item.constrain(reason)             # a door device also makes its door Constrained (models.py)
         self.save()                            # then the usual steps: save, redraw panel and list
         self.show_detail()
         self.refresh_items()
@@ -1454,7 +1465,8 @@ class ProXgressApp:
         if device.is_complete():               # the arrow is greyed out then, but be safe anyway
             return
         old, old_reason = device.stage, device.constraint   # for Undo
-        device.advance()                       # the device, not self.selected (that's the door)
+        with self.as_me():
+            device.advance()                   # the device, not self.selected (that's the door)
         self.save()
         self.show_detail()                     # the door's panel again, with the device's new stage
         self.refresh_items()                   # the door's row too: its stage may have followed
@@ -1674,7 +1686,8 @@ class ProXgressApp:
         The button is greyed out when the item is complete, so advance() can't be clicked
         into its "already complete" error.
         """
-        self.selected.advance()
+        with self.as_me():                     # (2026-12-19) history records who
+            self.selected.advance()
         self.save()
         self.show_detail()
         self.refresh_items()
@@ -1687,7 +1700,8 @@ class ProXgressApp:
         """
         if self.selected.stage == 0:
             return
-        self.selected.go_back()                # (2026-12-13) was stage -= 1: see PREVIOUS_STAGE in models.py
+        with self.as_me():
+            self.selected.go_back()            # (2026-12-13) was stage -= 1: see PREVIOUS_STAGE in models.py
         self.save()
         self.show_detail()
         self.refresh_items()
@@ -1843,8 +1857,9 @@ class ProXgressApp:
         """
         # (2026-12-19) update_changed: the preview's tick box (getattr: False if it never showed)
         box = getattr(self, "update_changed_box", None)
-        report = importer.import_rows(self.project, self.pending_rows,
-                                      update_changed=bool(box and box.visible and box.value))
+        with self.as_me():                     # new devices can change doors' stages
+            report = importer.import_rows(self.project, self.pending_rows,
+                                          update_changed=bool(box and box.visible and box.value))
         self.save()
         self.close_import(None)
         self.show_dashboard()
@@ -2072,7 +2087,8 @@ class ProXgressApp:
         """
         self.extra_added = []                  # (2026-12-19) filled in when a reader brings extras
         try:
-            item = self.add_item_to_project(self.add_kind, self.add_values())
+            with self.as_me():                 # a new device can change its door's stage
+                item = self.add_item_to_project(self.add_kind, self.add_values())
         except ValueError as err:
             self.add_message.value = str(err)
             self.page.update()
@@ -2215,7 +2231,8 @@ class ProXgressApp:
 
     def restore_stage(self, item, old_stage, old_reason=""):
         """Undo's handler: the same four steps as any change."""
-        item.restore_stage(old_stage, old_reason)
+        with self.as_me():
+            item.restore_stage(old_stage, old_reason)
         self.save()
         self.show_detail()
         self.refresh_items()
@@ -2239,7 +2256,8 @@ class ProXgressApp:
             self.mark_constrained(None)
             return
         old, old_reason = item.stage, item.constraint
-        item.stage = index
+        with self.as_me():
+            item.stage = index
         self.save()
         self.show_detail()
         self.refresh_items()
@@ -2269,7 +2287,8 @@ class ProXgressApp:
         device = self.selected
         number = (self.move_field.value or "").strip()
         try:
-            self.project.move_device(device.item_id, number)
+            with self.as_me():                 # both doors may change stage
+                self.project.move_device(device.item_id, number)
         except ValueError as err:
             self.move_message.value = str(err)
             self.page.update()
@@ -2312,7 +2331,8 @@ class ProXgressApp:
         # (2026-12-19, Claude) One call for every kind now: Project.delete_item does the
         # if/elif above (door, camera, loose or door device) and also remembers the ID, so a
         # re-import of the drawing doesn't bring the item back.
-        self.project.delete_item(item)
+        with self.as_me():                     # a door may change stage when its device goes
+            self.project.delete_item(item)
 
     def confirm_delete_item(self, e):
         """STEP 8i. The pop-up's Delete button.

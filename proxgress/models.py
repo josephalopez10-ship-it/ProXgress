@@ -95,6 +95,8 @@ NEW IDEA: OVERRIDING a property  (step 7)
 """
 
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime
 
 
@@ -104,6 +106,35 @@ def today():
     swap it for a fake one (models.today = lambda: date(2026, 12, 1)) so they can test
     "last week" and "this week" on any real day."""
     return date.today()
+
+
+# (2026-12-19, Claude, at Joseph's request) WHO CHANGED WHAT.
+# Every stage change writes the name of whoever made it into the history:
+#     ["2026-12-19", "Complete", "sam"]           (a 3rd item, only when there's a name)
+# The app says who is making a change by wrapping it:
+#     with models.changes_by("sam"):
+#         device.advance()            # the device's entry AND its door's (if the door
+#                                     # follows) both get "sam"
+# NEW IDEA: a ContextVar is a value that belongs to the code running RIGHT NOW. Two phones
+# changing things at the same moment each see their own name, even in different threads,
+# which a plain global variable couldn't promise. Outside any "with", it's "" (no name):
+# the terminal app, the desktop window, loading a file, the checks.
+CHANGED_BY = ContextVar("changed_by", default="")
+
+
+@contextmanager
+def changes_by(name):
+    """Inside this "with", stage changes are recorded as made by name."""
+    token = CHANGED_BY.set(name or "")
+    try:
+        yield
+    finally:
+        CHANGED_BY.reset(token)              # back to what it was, even after an error
+
+
+def entry_who(entry):
+    """The name in a history entry, or "" (entries from before 2026-12-19 have none)."""
+    return entry[2] if len(entry) > 2 else ""
 
 
 def today_time():
@@ -318,6 +349,8 @@ class InstallItem:
             door.history  -> [["2026-12-13", "In progress"], ["2026-12-15", "Complete"]]
 
         Each entry is a 2-item LIST: [date as text, stage name].
+        (2026-12-19) Plus a 3rd item, the name, when the app knows who made the change:
+            ["2026-12-19", "Complete", "sam"]       (see changes_by at the top)
 
         NEW IDEA: dates (the datetime module)
             A date object holds a day:  date(2026, 12, 13)
@@ -330,7 +363,17 @@ class InstallItem:
         Hint: one line. self.history.append([..., ...]), using today() (not date.today():
         the checks fake today()) and a method you wrote back in step 1.
         """
-        self.history.append([today().isoformat(), self.stage_name()])
+        entry = [today().isoformat(), self.stage_name()]
+        who = CHANGED_BY.get()                # (2026-12-19) who made the change, if known
+        if who:
+            entry.append(who)
+        self.history.append(entry)
+
+    def completed_by(self):
+        """(2026-12-19) Who made it Complete ("" if it isn't, or nobody was recorded)."""
+        if not self.is_complete() or not self.history:
+            return ""
+        return entry_who(self.history[-1])
 
     def completed_on(self):
         """STEP 9c. The DATE this item was completed, or None.

@@ -582,6 +582,8 @@ def export_xlsx(items, path, title="ProXgress"):
 #
 # One tab, "This week", for the GC or PM: what changed since Monday.
 #     Completed this week (12)        every item completed Monday..today, with the date
+#                                     and who completed it (2026-12-19)
+#     ...by person                    how many each person completed (only if names exist)
 #     Newly constrained this week (3) items Constrained now, that went Constrained this week
 #     Still open                      how many of each kind are Not started / In progress /
 #                                     Constrained, and progress so far
@@ -640,9 +642,13 @@ def table_rows(ws, header, rows, stage_col=None):
 
 def weekly_rows(items, day):
     """What the weekly report shows, as plain lists (the checks read these):
-        {"start": monday, "completed": [[name, type, door, date], ...],
-         "constrained": [[name, type, door, reason, since], ...],
-         "open": [[kind + "s", not started, in progress, constrained, done, total, percent], ...]}"""
+        {"start": monday, "completed": [[name, type, door, date, by], ...],
+         "constrained": [[name, type, door, reason, since, by], ...],
+         "open": [[kind + "s", not started, in progress, constrained, done, total, percent], ...],
+         "by_person": [[name, how many completed], ...]}
+    (2026-12-19) "by" is who made the change ("" if not recorded). by_person counts this
+    week's completions per name, most first; a door that followed its last device counts
+    too (it's one more thing completed). Empty when no names were recorded."""
     start = week_start(day)
     door_of = lambda item: item.door_number if isinstance(item, Device) else ""
     completed = sorted(completed_between(items, start, day), key=lambda item: item.completed_on())
@@ -653,13 +659,26 @@ def weekly_rows(items, day):
                            done, total, percent / 100])
     return {
         "start": start,
-        "completed": [[report_name(item), report_type(item), door_of(item), item.completed_on().isoformat()]
+        "completed": [[report_name(item), report_type(item), door_of(item), item.completed_on().isoformat(),
+                       item.completed_by()]
                       for item in completed],
         "constrained": [[report_name(item), report_type(item), door_of(item), report_blocked_by(item) or
-                         "no reason given", constrained_since(item).isoformat()]
+                         "no reason given", constrained_since(item).isoformat(), models.entry_who(item.history[-1])]
                         for item in newly_constrained(items, start, day)],
         "open": still_open,
+        "by_person": people_counts(completed),
     }
+
+
+def people_counts(items):
+    """(2026-12-19) [[name, how many completed], ...], most first, then A-Z. Items with no
+    recorded name are left out."""
+    counts = {}
+    for item in items:
+        who = item.completed_by()
+        if who:
+            counts[who] = counts.get(who, 0) + 1
+    return [[who, n] for who, n in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))]
 
 
 def export_weekly_xlsx(items, path, title="ProXgress", day=None):
@@ -679,14 +698,19 @@ def export_weekly_xlsx(items, path, title="ProXgress", day=None):
 
     section(ws, f"Completed this week ({len(data['completed'])})", columns)
     if data["completed"]:
-        table_rows(ws, ["Item", "Type", "Door", "Completed on"], data["completed"])
+        table_rows(ws, ["Item", "Type", "Door", "Completed on", "Who"], data["completed"])
     else:
         ws.append(["Nothing completed yet this week."])
     ws.append([])
 
+    if data["by_person"]:                                   # (2026-12-19) who did what
+        section(ws, "Completed this week, by person", columns)
+        table_rows(ws, ["Person", "Completed"], data["by_person"])
+        ws.append([])
+
     section(ws, f"Newly constrained this week ({len(data['constrained'])})", columns)
     if data["constrained"]:
-        table_rows(ws, ["Item", "Type", "Door", "Constrained by", "Since"], data["constrained"])
+        table_rows(ws, ["Item", "Type", "Door", "Constrained by", "Since", "Who"], data["constrained"])
     else:
         ws.append(["Nothing new is constrained this week."])
     ws.append([])

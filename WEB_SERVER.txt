@@ -38,6 +38,9 @@ ProXgress in their browser. It now starts by itself when the Pi boots.
   - Crew can't create or delete projects. Everything else works.
   - 5 wrong passwords in a row lock that name for 5 minutes.
   - Accounts take effect straight away. No restart needed.
+  - Every stage change made in the browser records the person's name: it
+    shows in the item's History and in the weekly report ("Who", and how
+    many each person completed). So give everyone their own account.
   - Accounts are kept in data/users.json (only scrambled hashes, never the
     passwords themselves).
 
