@@ -140,7 +140,8 @@ check("step 6: a repeated loose row is a duplicate", loose_repeat,
 check("empty list -> empty report", lambda: imported(rows=[])[1],
       {"doors_added": 0, "devices_added": 0, "cameras_added": 0, "duplicates": [],
        "not_on_a_door": [], "ignored": 0, "labels_added": 0, "standard_added": 0,
-       "skipped_rows": [], "other_building": []})          # (2026-12-19) the row checks
+       "skipped_rows": [], "other_building": [],           # (2026-12-19) the row checks
+       "changed": [], "changes_applied": False, "not_on_drawing": [], "previously_deleted": []})  # re-import
 
 print("\n--- reader labels (DOOR TYPE + DEVICE ID; added 2026-12-13) ---")
 check("an access control device gets door type + ID as its label",

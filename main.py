@@ -280,6 +280,24 @@ def search_items(project):
     return False
 
 
+def ask_reason():
+    """(2026-12-19, Claude, at Joseph's request) Ask WHY something is Constrained: a numbered
+    list of models.CONSTRAINT_REASONS, then a few optional words. Returns the reason text,
+    e.g. "Waiting on another trade: drywall", or None for a bad number (nothing is changed)."""
+    for number, reason in enumerate(models.CONSTRAINT_REASONS, start=1):
+        console.print(f" {number}) {reason}")
+    try:
+        choice = int(input("Why is it constrained? Reason number: "))
+    except ValueError:
+        console.print("[red]type a number[/red]")
+        return None
+    if choice < 1 or choice > len(models.CONSTRAINT_REASONS):
+        console.print(f"[red]pick 1 to {len(models.CONSTRAINT_REASONS)}[/red]")
+        return None
+    detail = input("More detail (Enter for none): ")
+    return models.with_detail(models.CONSTRAINT_REASONS[choice - 1], detail)
+
+
 def set_item_stage(project):
     """Ask "ID: ", show that item's stages as a numbered list, ask "Stage number: ", set it.
 
@@ -302,7 +320,14 @@ def set_item_stage(project):
     if choice < 1 or choice > len(item.STAGES):
         console.print(f"[red]pick 1 to {len(item.STAGES)}[/red]")
         return False
-    item.set_stage(item.STAGES[choice - 1])     # subtract 1 from choice since our list index starts at 0 
+    stage = item.STAGES[choice - 1]             # subtract 1 from choice since our list index starts at 0
+    if stage == "Constrained":                  # (2026-12-19) say why
+        reason = ask_reason()
+        if reason is None:
+            return False
+        item.constrain(reason)
+    else:
+        item.set_stage(stage)
     return True
 
 
@@ -327,14 +352,9 @@ def delete_item(project):
     if answer.lower() != "yes":
         console.print("Cancelled.")
         return False
-    if isinstance(item, Door):
-        project.delete_door(item.item_id)
-    elif isinstance(item, Camera):
-        project.delete_camera(item.item_id)
-    elif item.door is None:
-        project.delete_device(item.item_id)
-    else:
-        project.doors[item.door_number].remove_device(item)   # (2026-12-13, Claude) re-checks the door's stage
+    # (2026-12-19, Claude) Project.delete_item does the if/elif for every kind, and remembers
+    # the ID so a re-import doesn't bring it back.
+    project.delete_item(item)
     return True
 
 
@@ -480,15 +500,21 @@ def import_pdf(project):
         console.print(line)
 
     # (2026-12-13, Claude) labels_added: a re-import that only fills in reader labels still counts
-    if report["doors_added"] + report["devices_added"] + report["cameras_added"] + report["labels_added"] == 0:  # the + are adding all of these together since they are all integers
+    # (2026-12-19) a revised drawing may only change details: that counts too
+    changed = len(report["changed"])
+    if report["doors_added"] + report["devices_added"] + report["cameras_added"] + report["labels_added"] + changed == 0:  # the + are adding all of these together since they are all integers
         console.print("Nothing new to import.")
         return False
     answer = input(f"Import {path}? Type yes to confirm: ").strip()
     if answer.lower() != "yes":
         console.print("Cancelled.")
         return False
+    update = False
+    if changed:                                   # (2026-12-19, Claude) re-importing a revised drawing
+        update = input(f"Also update the {changed} changed details from the drawing? Type yes to update: "
+                       ).strip().lower() == "yes"
 
-    importer.import_rows(project, rows)
+    importer.import_rows(project, rows, update_changed=update)
     console.print("[green]Imported.[/green]")
     return True
 
@@ -511,10 +537,20 @@ def show_report(project):
         console.print(reports.stages_table(items, kind))
     # (2026-12-19, Claude) Completions per week, from the step 9 dates.
     console.print(reports.weekly_table(items, models.today()))
+    # (2026-12-19, Claude, at Joseph's request) Why things are constrained, and empty doors.
+    reasons = reports.constraint_counts(items)
+    if reasons:
+        console.print("Constrained by:")
+        for reason, count in reasons:
+            console.print(f"  {count:>4}  {reason}")
+    empty = reports.empty_doors(items)
+    if empty:
+        console.print(f"[yellow]Doors with no devices ({len(empty)}): "
+                      + ", ".join(door.item_id for door in empty) + "[/yellow]")
     return False
 
 
-def export_report(project):
+def export_report(project, weekly=False):
     """Export every item to an Excel report (.xlsx; was CSV until 2026-12-19) in reports.EXPORT_DIR. Return False (the project didn't change).
 
     1. Guard: no items -> print "Nothing to export yet." and return False.
@@ -526,12 +562,15 @@ def export_report(project):
        Anything but yes -> print "Cancelled." and return False.
     5. count = reports.export_xlsx(project.all_items(), path, project.name)
        Print f"[green]Exported {count} items to {path}[/green]" and return False.
+    (2026-12-19, Claude) weekly=True: the weekly report instead (see weekly_report), named
+    "<project> week <monday>" unless another name is typed.
     """
     items = project.all_items()
     if not items:
         console.print("Nothing to export yet.")
         return False
-    name = input(f"File name (Enter for {project.name}): ").strip() or project.name
+    default = weekly_file_stem(project.name) if weekly else project.name
+    name = input(f"File name (Enter for {default}): ").strip() or default
     # (2026-12-19, Claude) The report is an Excel file now (coloured stage cells): .xlsx,
     # and an old ".csv" typed out of habit is swapped for it.
     name = name.removesuffix(".csv")
@@ -544,9 +583,26 @@ def export_report(project):
         if replace.lower() != "yes":
             console.print("Cancelled.")
             return False
+    if weekly:
+        count = reports.export_weekly_xlsx(items, path, project.name, models.today())
+        console.print(f"[green] Weekly report ({count} completed this week) saved to {path}[/green]")
+        return False
     count = reports.export_xlsx(items, path, project.name)
     console.print(f"[green] Exported {count} items to {path}[/green]")
     return False
+
+
+def weekly_file_stem(project_name):
+    """(2026-12-19) The weekly report's file name to start with: "PHX53 week 2026-12-14"
+    (the Monday of this week)."""
+    return f"{project_name} week {reports.week_start(models.today()).isoformat()}"
+
+
+def weekly_report(project):
+    """(2026-12-19, Claude, at Joseph's request) 17) Weekly report: an Excel file for the GC
+    with what was completed this week, what's newly constrained, and what's still open.
+    The same questions as 14) Export report."""
+    return export_report(project, weekly=True)
 
 def move_device(project):
     """(2026-12-19, Claude, at Joseph's request) Move a device to another door, or make it
@@ -598,10 +654,15 @@ def set_many_stages(project):
         console.print(f"[red]pick 1 to {len(models.STAGES)}[/red]")
         return False
     stage = models.STAGES[choice - 1]
+    reason = ""
+    if stage == "Constrained":                  # (2026-12-19) say why, once for all of them
+        reason = ask_reason()
+        if reason is None:
+            return False
     if input(f"Set all {len(items)} to {stage}? Type yes to confirm: ").strip().lower() != "yes":
         console.print("Cancelled.")
         return False
-    models.set_stage_many(items, stage)
+    models.set_stage_many(items, stage, reason)
     console.print(f"Set {len(items)} items to {stage}.")
     return True
 
@@ -627,13 +688,14 @@ ACTIONS = {
     "14": export_report,
     "15": move_device,             # (2026-12-19, Claude)
     "16": set_many_stages,         # (2026-12-19, Claude)
+    "17": weekly_report,           # (2026-12-19, Claude)
 }
 
 
 MENU = ("[bright_red]1[/bright_red]) Show items  [bright_red]2[/bright_red]) Add door  [bright_red]3[/bright_red]) Add device  [bright_red]4[/bright_red]) Add camera  [bright_red]5[/bright_red]) Advance stage  [bright_red]6[/bright_red]) Set stage\n"
         "[bright_red]7[/bright_red]) Add note  [bright_red]8[/bright_red]) Search  [bright_red]9[/bright_red]) Delete item  [bright_red]10[/bright_red]) View item  [bright_red]11[/bright_red]) Edit item  [bright_red]12[/bright_red]) Import PDF\n"
         "[bright_red]13[/bright_red]) Report  [bright_red]14[/bright_red]) Export report  [bright_red]15[/bright_red]) Move device\n"
-        "[bright_red]16[/bright_red]) Set stage for many  b) Back")
+        "[bright_red]16[/bright_red]) Set stage for many  [bright_red]17[/bright_red]) Weekly report  b) Back")
 
 
 def project_menu(project):

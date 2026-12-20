@@ -40,6 +40,7 @@ ProXgress/
     reports.py          progress reports and the Excel (.xlsx) export
     theme.py            GUI colours, light and dark themes, logo
     backup.py           daily dated backups of every project (step 10)
+    users.py            sign-in accounts for the web version (2026-12-19)
   main.py               terminal app:  python main.py
   gui.py                desktop app:   python gui.py
   check_*.py            self-check scripts, one per part of the app
@@ -49,6 +50,7 @@ ProXgress/
   data/                 job data (NOT in git; see Confidentiality)
     exports/            exported reports land here
     backups/            daily backups, e.g. backups/2026-12-19_0702/ (step 10)
+    users.json          web sign-in accounts (hashes only; made by proxgress.users)
 
 
 -------------------------------------------------------------------------------
@@ -71,8 +73,24 @@ ProXgress/
        FLET_WEB_PATH=~/.local/share/flet-web-1.1.4 .venv/bin/flet run --web --host "*" --port 8550 gui.py
      On the phone (same Wi-Fi): http://<the Pi's address>:8550
      (hostname -I on the Pi shows its address). Stop it with Ctrl+C.
-     There is NO login: anyone on the same Wi-Fi can open it while it runs.
-     Home/own network only; never forward the port on the router.
+     SIGN-IN (2026-12-19, Claude, at Joseph's request): in the browser the
+     app asks for a name and password first (the desktop window doesn't).
+     Make accounts on the Pi, in the project folder:
+       .venv/bin/python -m proxgress.users add NAME            (an admin)
+       .venv/bin/python -m proxgress.users add NAME --crew     (crew: can't
+                          create or delete projects; everything else works)
+       .venv/bin/python -m proxgress.users password NAME | remove NAME | list
+     Accounts live in data/users.json (salted PBKDF2 hashes, never the
+     passwords; readable only by the Pi's user). 5 wrong tries lock that
+     name for 5 minutes. Notes added in the browser start with "name: ".
+     Several phones at once: they share ONE copy of each project in the
+     server, saves take turns, and the other phones redraw after a save, so
+     nobody's changes are overwritten. (Changes made in the desktop window or
+     terminal at the SAME time as the web version aren't shared with it:
+     restart the web server after using those.)
+     It's still plain http (not encrypted): home/own network only; never
+     forward the port on the router. Putting it on the internet needs a
+     host and https: Joseph's decision (client data would be on a server).
      In the browser, Browse can't pick a file (type a PDF path on the Pi),
      and exports are saved on the Pi, not the phone.
      Tried on Joseph's Android phone (Chrome) on 2026-12-13: phone layout,
@@ -231,6 +249,15 @@ side-by-side tables, so tables are used.
   - Alarm rows with no door (N/A) import as loose devices with a blank
     location (the schedule's location columns are only the panel room).
   - Duplicates are skipped; re-importing the same pages adds nothing.
+  - REVISED DRAWINGS (2026-12-19, Claude, at Joseph's request): the
+    preview also lists "Changed on the drawing" (device type/label, camera
+    type/switch/mount height; a tick box (GUI) or question (terminal)
+    decides whether to update them), "Not on this drawing" (listed, never
+    deleted; a kind with no rows on the pages read isn't listed) and
+    "Deleted before, not added back". Project.removed remembers deleted
+    and renamed-away IDs ("door:101", "device:AC-017", "camera:0017";
+    saved as "removed" only when set; adding the item back clears it).
+    Project.delete_item deletes any kind; both apps use it.
   - READER LABELS (2026-12-13): an ACCESS CONTROL row's DOOR TYPE and DEVICE
     ID make the device's label, "<DOOR TYPE>-<DEVICE ID>" (e.g. CFS31X-152);
     the door is then named by it. A re-import fills in labels on devices
@@ -285,11 +312,32 @@ devices, 2 duplicates.
 -------------------------------------------------------------------------------
 8. REPORTS AND EXPORT (proxgress/reports.py)
 -------------------------------------------------------------------------------
+  - WHY CONSTRAINED (2026-12-19, Claude, at Joseph's request): picking
+    Constrained anywhere (GUI button, stage line, Select mode; terminal 6
+    and 16) asks for a reason from models.CONSTRAINT_REASONS (No power, Wall
+    or ceiling not ready, Waiting on another trade, Wrong or missing part,
+    No access, Waiting on the client, Other) plus optional words:
+    "Waiting on another trade: drywall". Stored in item.constraint (saved
+    only when set), cleared when it leaves Constrained, put back by Undo.
+    A door Constrained by its device shows "RDR-2: No power" (blocked_by).
+    Shown on rows, in details, the dashboard's "Needs attention" card
+    (bars per reason + doors with no devices), the terminal report, and a
+    "Constrained by" column on every report tab + a Summary table.
+    reports.constraint_counts never counts a door that only follows its
+    device (own_constraint). reports.empty_doors lists doors w/o devices.
+  - WEEKLY REPORT (2026-12-19, Claude, at Joseph's request): dashboard
+    button "Weekly report" / terminal 17 -> "<project> week <monday>.xlsx",
+    one tab "This week": completed this week (with dates), newly
+    constrained this week (with reason and date), still open per kind,
+    all constrained by reason. reports.weekly_rows / export_weekly_xlsx.
   - Progress per kind (doors / devices / cameras): done, total, percent
   - Stage counts: how many items sit at each stage
   - EXCEL REPORT (2026-12-19, Claude, at Joseph's request): Export now
     writes <name>.xlsx (openpyxl, in requirements.txt) to data/exports/,
     asking before overwriting; a typed ".csv" becomes ".xlsx".
+      All items tab (the file opens on it; added at Joseph's request): each
+        door (bold) with its stage, its devices under it with theirs, then
+        loose devices, then cameras, in charcoal-headed sections.
       Summary tab: project, date, progress per type, stage counts.
       Doors:   Door | Reader label | Location | Devices | Stage | Completed on | Notes
       Devices: Door | Device | Type | Label | Location | Stage | Completed on | Notes
@@ -530,21 +578,25 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-19 (after CAD removal and ideas 1-8):
+Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in):
   check_models.py    83 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
-  check_menu.py      62 pass
+  check_menu.py      64 pass
   check_import.py    76 pass   (uses a made-up PDF, never real drawings)
-  check_reports.py   62 pass   (incl. the Excel report)
+  check_reports.py   67 pass   (incl. the Excel report)
   check_loose.py     59 pass   (loose devices, unique device IDs, moving devices)
   check_names.py     30 pass   (was check_cad.py: names, View item dates,
                                 standard devices by hand)
-  check_gui.py       218 pass  (no window opens)
+  check_gui.py       226 pass  (no window opens)
   check_history.py   33 pass   (step 9 dates + weekly_completions)
   check_backup.py    27 pass   (step 10: backups; temp folders only)
   check_bulk.py      12 pass   (bulk stage changes, model + terminal)
-  Total: 714 pass, 0 fail.
+  check_reasons.py   22 pass   (why it's Constrained; empty doors)
+  check_weekly.py     8 pass   (the weekly report)
+  check_reimport.py  12 pass   (re-importing a revised drawing)
+  check_web.py       26 pass   (accounts, sign-in, several phones at once)
+  Total: 797 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -665,7 +717,18 @@ Status on 2026-12-19 (after CAD removal and ideas 1-8):
             At Joseph's request (Claude): the app starts in dark mode; the
             export is now an Excel report (.xlsx) with coloured Stage
             cells, a summary tab and a tab per kind, panel boards left out
-            of device IDs. 714 checks pass.
+            of device IDs. 714 checks pass. Then an "All items" tab (doors
+            with their devices underneath, then cameras, every stage in
+            colour), which the file opens on. 718 checks pass.
+            Then, at Joseph's request ("do all steps except 6"; area
+            skipped by Joseph), all by Claude: reasons for Constrained
+            (asked everywhere, counted on the dashboard and reports);
+            empty doors flagged; Weekly report (Excel); re-importing a
+            revised drawing (changes listed + optional update, missing
+            items listed, deleted items stay deleted); sign-in accounts and
+            several phones at once in the web version (proxgress/users.py,
+            shared projects). Bottom bar now follows when a project opens.
+            Real-window test at phone size on made-up data. 797 checks pass.
 
 
 -------------------------------------------------------------------------------
@@ -697,16 +760,20 @@ Drawings and job data describe client security systems.
 -------------------------------------------------------------------------------
 14. KNOWN GAPS / IDEAS
 -------------------------------------------------------------------------------
-  - A re-import puts back a standard device that was deleted. A door that
-    gets a 2nd reader after it already got a REX keeps the REX.
-  - A door left with no devices (all moved or deleted) keeps its last stage
-    (sync_with_devices has nothing to go by).
+  - (Fixed 2026-12-19) A re-import no longer puts back a deleted item,
+    standard devices included. Deletions made BEFORE 2026-12-19 weren't
+    remembered, so the first re-import may still bring those back once.
+    A door that gets a 2nd reader after it already got a REX keeps the REX.
+  - A door left with no devices keeps its last stage, but it's now FLAGGED
+    (row "⚠ no devices", dashboard Needs attention, report Summary).
+  - Progress by area: skipped (2026-12-19). The drawings give no locations;
+    door numbers (floor) or camera switch closets could stand in for one.
   - Photos on items (started 2026-12-19, then put off by Joseph; needs file
     upload in the web version).
   - Backups copy the project files only (no photos exist yet; if photos
     are added, the backup must include them).
   - Still untried: the Browse button's file chooser (zenity) with a mouse.
   - Show full device/camera names from the legend sheet (optional).
-  - Online version (logins for several users) later. The local web version
-    works (section 3).
+  - Online version: logins and several phones at once work on the home
+    network (section 3). On the internet it would need a host + https.
 ===============================================================================

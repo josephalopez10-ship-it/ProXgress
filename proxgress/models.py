@@ -140,11 +140,49 @@ PREVIOUS_STAGE = {            # what Back one stage does (to undo a mis-click)
 # Stages from before 2026-12-13. A project saved with one of these loads as "In progress"
 # (it had started, and wasn't complete). Curly brackets with no colons make a SET: like a
 # list, but "x in a_set" is instant and the order doesn't matter (see restore_progress).
+# (2026-12-19, Claude, at Joseph's request) WHY an item is Constrained. Picking Constrained
+# asks for one of these; a few words can go after it, e.g. "Waiting on another trade: drywall".
+# The report and the dashboard count how many items are blocked by each reason.
+CONSTRAINT_REASONS = [
+    "No power",
+    "Wall or ceiling not ready",
+    "Waiting on another trade",
+    "Wrong or missing part",
+    "No access",
+    "Waiting on the client",
+    "Other",
+]
+
+
+def reason_group(text):
+    """Which CONSTRAINT_REASONS entry a saved reason belongs to, for counting:
+        "No power"                                -> "No power"
+        "Waiting on another trade: drywall"       -> "Waiting on another trade"
+        "the lift is broken" (typed, not picked)  -> "Other"
+        ""                                        -> "No reason given"
+    """
+    if not text:
+        return "No reason given"
+    for reason in CONSTRAINT_REASONS:
+        if text == reason or text.startswith(reason + ":"):
+            return reason
+    return "Other"
+
+
+def with_detail(reason, detail):
+    """A picked reason plus the few words typed after it (if any):
+        with_detail("Waiting on another trade", " drywall ") -> "Waiting on another trade: drywall"
+        with_detail("No power", "")                          -> "No power"
+    """
+    detail = detail.strip()
+    return f"{reason}: {detail}" if detail else reason
+
+
 OLD_STAGES = {"Rough-in", "Cable pulled", "Devices mounted", "Mounted", "Terminated", "Programmed",
               "Online", "Configured", "Aimed & focused", "Tested"}
 
 
-def set_stage_many(items, stage_name):
+def set_stage_many(items, stage_name, reason=""):
     """(2026-12-19, Claude, at Joseph's request) Set every item in items to stage_name at
     once, and return what's needed to UNDO it: a list of (item, old stage number), in the
     order they were changed. To undo, put them back in REVERSE order (see undo_many).
@@ -154,6 +192,9 @@ def set_stage_many(items, stage_name):
     devices are re-checked). Constrained is different: one blocked door doesn't mean every
     device on it is blocked, so only the door is set.
     An unknown stage name -> ValueError(f"unknown stage: {stage_name}"), with nothing changed.
+    (2026-12-19) reason: why, when stage_name is "Constrained" (see CONSTRAINT_REASONS).
+    Each entry of the list is (item, old stage number, old reason), so Undo puts the
+    reason back too.
     """
     if stage_name not in STAGES:
         raise ValueError(f"unknown stage: {stage_name}")
@@ -161,19 +202,22 @@ def set_stage_many(items, stage_name):
     for item in items:
         # Remember the item's stage FIRST: changing a door's devices makes the door follow
         # them (sync_with_devices), so reading it afterwards would record the new stage.
-        changed.append((item, item.stage))
+        changed.append((item, item.stage, item.constraint))
         if isinstance(item, Door) and stage_name != "Constrained":
             for device in item.devices:
-                changed.append((device, device.stage))
+                changed.append((device, device.stage, device.constraint))
                 device.set_stage(stage_name)
-        item.set_stage(stage_name)
+        if stage_name == "Constrained":
+            item.constrain(reason)
+        else:
+            item.set_stage(stage_name)
     return changed
 
 
 def undo_many(changed):
     """(2026-12-19, Claude) Undo set_stage_many: put each item back, last change first."""
-    for item, old_stage in reversed(changed):
-        item.stage = old_stage
+    for item, old_stage, old_reason in reversed(changed):
+        item.restore_stage(old_stage, old_reason)
 
 
 class InstallItem:
@@ -201,6 +245,7 @@ class InstallItem:
     def __init__(self, item_id, stage=0):
         self.item_id = item_id
         self.history = []                     # step 9: BEFORE self.stage, which may log to it
+        self.constraint = ""                  # (2026-12-19) why it's Constrained; "" otherwise
         self.stage = stage
         self.notes = []
 
@@ -228,7 +273,33 @@ class InstallItem:
         self._stage = value                   # store the new stage number...
         if old is not None and old != value:  # a real CHANGE (not a new item, not the same stage)
             self.log_stage()                  # STEP 9a: write down today's date and the new stage
+        # (2026-12-19, Claude) A reason only means something while it's Constrained: any other
+        # stage clears it, so an old reason never shows up again by accident.
+        if self.STAGES[value] != "Constrained":
+            self.constraint = ""
         self.stage_changed()                  # ...then let the item react to it
+
+    def constrain(self, reason):
+        """(2026-12-19, Claude, at Joseph's request) Mark it Constrained and say why:
+            door.constrain("No power")
+            door.stage_name() -> "Constrained"      door.constraint -> "No power"
+        The reason is set AFTER the stage: the stage setter clears it on other stages only,
+        but setting it last keeps it simple. A blank reason is allowed (stored as "")."""
+        self.set_stage("Constrained")
+        self.constraint = reason.strip()
+
+    def restore_stage(self, old_stage, old_reason=""):
+        """(2026-12-19) Undo: put back a stage number AND the reason it had (if it was
+        Constrained). Used by undo_many and the GUI's Undo button."""
+        self.stage = old_stage
+        if self.is_constrained():
+            self.constraint = old_reason
+
+    def blocked_by(self):
+        """(2026-12-19) What to SHOW as the reason it's Constrained ("" when it isn't).
+        Most items: their own reason. Door overrides it: a door made Constrained by one of
+        its devices shows that device's reason."""
+        return self.constraint if self.is_constrained() else ""
 
     def log_stage(self):
         """STEP 9a. Add today's date and the CURRENT stage name to the end of self.history.
@@ -356,8 +427,10 @@ class InstallItem:
             "location": self.location,
             "stage": self.stage_name(),
             "notes": list(self.notes),
-            "history": [list(entry) for entry in self.history]
-        }
+            "history": [list(entry) for entry in self.history],
+            # (2026-12-19) "constraint" is only saved when there is one (see the end of
+            # this method), so files without a reason look the same as before.
+        } | ({"constraint": self.constraint} if self.constraint else {})
 
     def restore_progress(self, data):
         """Put a saved stage and notes back onto this item. Every from_dict calls this.
@@ -372,6 +445,8 @@ class InstallItem:
         self.set_stage(stage)
         self.notes = list(data["notes"])
         self.history = [list(entry) for entry in data.get("history", [])]
+        if self.is_constrained():             # (2026-12-19) older files have no reason: ""
+            self.constraint = data.get("constraint", "")
         # STEP 9b: put the saved history back, as a copy of each entry, like the notes.
         # - Files saved before step 9 have no "history" key: use data.get("history", [])
         #   so they load with an empty history (the same .get() trick as "devices" in
@@ -388,12 +463,15 @@ class InstallItem:
           self.stage counts from 0, but people count from 1 (the set_item_stage lesson!)
         Subclasses ADD their own lines on the end, using super(), like to_dict.
         """
-        return [
+        lines = [
             f"ID: {self.item_id}",
             f"Type: {type(self).__name__}",
             f"Location: {self.location}",
             f"Stage: {self.stage_name()} ({self.stage + 1} of {len(self.STAGES)})"
         ]
+        if self.is_constrained():             # (2026-12-19) why it's blocked
+            lines.append(f"Constrained by: {self.blocked_by() or 'no reason given'}")
+        return lines
 
 
 class Door(InstallItem):
@@ -454,6 +532,18 @@ class Door(InstallItem):
         # No card reader with a label: the first labelled device (e.g. an iris reader), or "".
         # "a if condition else b" is a one-line if/else that gives a value.
         return labelled[0].label if labelled else ""
+
+    def blocked_by(self):
+        """(2026-12-19) The door's own reason if it has one; otherwise, if a device made it
+        Constrained, that device's reason with its ID, e.g. "RDR-2: No power"."""
+        if not self.is_constrained():
+            return ""
+        if self.constraint:
+            return self.constraint
+        for device in self.devices:
+            if device.is_constrained():
+                return f"{device.item_id}: {device.constraint or 'no reason given'}"
+        return ""
 
     def add_device(self, device):
         self.devices.append(device)
@@ -716,26 +806,45 @@ class Project:
         self.doors = {}
         self.cameras = {}
         self.devices = {}# STEP 6: add  self.devices = {}  for loose devices (keyed by item_id, like the others)
+        # (2026-12-19, Claude, at Joseph's request) What was deleted or renamed away, so a
+        # re-import of the drawing doesn't quietly bring it back. Keys like "door:101",
+        # "device:AC-017", "camera:0017" (the kind in front: a door and a camera could
+        # share a number). Adding the item again by hand takes it off (see remember/forget).
+        self.removed = set()
+
+    def remember_removed(self, kind, item_id):
+        """(2026-12-19) Note that a "door", "device" or "camera" with this ID was deleted."""
+        self.removed.add(f"{kind}:{item_id}")
+
+    def was_removed(self, kind, item_id):
+        """(2026-12-19) True if that item was deleted (or renamed away) and not added back."""
+        return f"{kind}:{item_id}" in self.removed
 
     def add_door(self, door):
         if door.item_id in self.doors:
             raise ValueError(f"door {door.item_id} already exists")
         self.doors[door.item_id] = door
+        self.removed.discard(f"door:{door.item_id}")     # added again: not "deleted" any more
 
     def delete_door(self, door_number):
         if door_number not in self.doors:
             raise ValueError(f"no door {door_number}")
-        del self.doors[door_number]
+        door = self.doors.pop(door_number)
+        self.remember_removed("door", door_number)       # (2026-12-19) its devices went too
+        for device in door.devices:
+            self.remember_removed("device", device.item_id)
 
     def add_camera(self, camera):
         if camera.item_id in self.cameras:
             raise ValueError(f"camera {camera.item_id} already exists")
         self.cameras[camera.item_id] = camera
+        self.removed.discard(f"camera:{camera.item_id}")
 
     def delete_camera(self, camera_id):
         if camera_id not in self.cameras:
             raise ValueError(f"no camera {camera_id}")
         del self.cameras[camera_id]
+        self.remember_removed("camera", camera_id)
 
     # ---------- device IDs are unique across the WHOLE project ----------
     # (2026-12-19, Claude, at Joseph's request.) Before, add_device and rename_device only
@@ -774,6 +883,7 @@ class Project:
         if device.item_id in self.device_ids():
             raise ValueError(f"device {device.item_id} already exists")
         self.devices[device.item_id] = device
+        self.removed.discard(f"device:{device.item_id}")
 
     def add_door_device(self, door_number, device):
         """(2026-12-19, Claude) Put a device on a door, the safe way: what main.py and gui.py
@@ -788,12 +898,30 @@ class Project:
         door = self.doors[door_number]
         door.add_device(device)
         door.sync_with_devices()
+        self.removed.discard(f"device:{device.item_id}")
 
     def delete_device(self, device_id):
-        """STEP 6. Remove a loose device. Missing -> raise ValueError(f"no device {device_id}")."""
-        if device_id not in self.devices:
+        """STEP 6. Remove a loose device. Missing -> raise ValueError(f"no device {device_id}").
+        (2026-12-19, Claude) Now ANY device, loose or on a door (a door's device comes off
+        its door, which re-checks its stage), and the ID is remembered (see self.removed)."""
+        device = self.find_device(device_id)
+        if device is None:
             raise ValueError(f"no device {device_id}")
-        del self.devices[device_id]
+        if device.door is not None:
+            device.door.remove_device(device)
+        else:
+            del self.devices[device_id]
+        self.remember_removed("device", device_id)
+
+    def delete_item(self, item):
+        """(2026-12-19, Claude) Delete any item: a door (with its devices), a device (loose or
+        on a door) or a camera. What gui.py and main.py call."""
+        if isinstance(item, Door):
+            self.delete_door(item.item_id)
+        elif isinstance(item, Camera):
+            self.delete_camera(item.item_id)
+        else:
+            self.delete_device(item.item_id)
 
     def move_device(self, device_id, door_number):
         """(2026-12-19, Claude, at Joseph's request) Move a device to another door, or off its
@@ -846,6 +974,7 @@ class Project:
             del self.devices[old_id]
             self.devices[new_id] = device
         device.item_id = new_id
+        self.remember_removed("device", old_id)       # (2026-12-19) a re-import won't add the old ID back
 
     def rename_door(self, old_number, new_number):
         """Change a door's number. Its devices must follow it.
@@ -869,6 +998,7 @@ class Project:
         door = self.doors.pop(old_number)
         door.item_id = new_number
         self.doors[door.item_id] = door
+        self.remember_removed("door", old_number)     # (2026-12-19) see self.removed
 
     def rename_camera(self, old_id, new_id):
         """Same idea as rename_door, for cameras (no devices to update).
@@ -882,6 +1012,7 @@ class Project:
         camera = self.cameras.pop(old_id)
         camera.item_id = new_id
         self.cameras[camera.item_id] = camera
+        self.remember_removed("camera", old_id)       # (2026-12-19) see self.removed
 
     def all_items(self):
         """Return all doors with their devices and all cameras
@@ -914,12 +1045,15 @@ class Project:
         Hint: a comprehension over self.doors.values(), and the same for cameras.
         STEP 6: add a "devices" list (the loose devices), between "doors" and "cameras".
         """
-        return {
+        data = {
             "name": self.name,
             "doors": [door.to_dict() for door in self.doors.values()],
             "devices": [device.to_dict() for device in self.devices.values()],
             "cameras": [camera.to_dict() for camera in self.cameras.values()]
         }
+        if self.removed:              # (2026-12-19) only saved when there is something
+            data["removed"] = sorted(self.removed)
+        return data
 
     @classmethod
     def from_dict(cls, data):
@@ -935,4 +1069,5 @@ class Project:
             project.add_device(Device.from_dict(device_data))
         for camera_data in data["cameras"]:
             project.add_camera(Camera.from_dict(camera_data))
+        project.removed = set(data.get("removed", []))   # (2026-12-19) AFTER the adds (they discard)
         return project

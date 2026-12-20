@@ -224,7 +224,7 @@ try:
                                                       (exports / "week4.csv").exists())[1:], (True, False))
     check("the file has every item, a tab per kind",
           lambda: {tab: len(rows) - 1 for tab, rows in read_xlsx(exports / "week2.xlsx").items()
-                   if tab != "Summary"}, {"Doors": 2, "Devices": 2, "Cameras": 1})
+                   if tab not in ("Summary", "All items")}, {"Doors": 2, "Devices": 2, "Cameras": 1})
 
     def decline():
         (exports / "old.xlsx").write_text("keep me\n")
@@ -249,11 +249,39 @@ try:
         return project
 
     check("returns the item count", lambda: reports.export_xlsx(board_project().all_items(), XLSX, "PHX-TEST"), 6)
-    check("tabs: Summary, Doors, Devices, Cameras", lambda: list(read_xlsx(XLSX)), ["Summary", "Doors", "Devices", "Cameras"])
+    check("tabs: All items, Summary, Doors, Devices, Cameras", lambda: list(read_xlsx(XLSX)),
+          ["All items", "Summary", "Doors", "Devices", "Cameras"])
+    check("the file opens on All items", lambda: load_workbook(XLSX).active.title, "All items")
+    check("All items: each door, its devices under it, then cameras, with stages",
+          lambda: [row[:4] for row in read_xlsx(XLSX)["All items"]],
+          [["Item", "Type", "Location", "Stage"],
+           ["Doors and their devices", None, None, None],
+           ["D101", "Door, 2 devices", "Main Lobby", "Complete"],
+           ["    CR-101", "Card reader", "Main Lobby", "Not started"],
+           ["    DC-101", "Door contact", "Main Lobby", "Not started"],
+           ["D102", "Door, 1 device", "Server Room", "Constrained"],
+           ["    017", "Door contact", "Server Room", "Constrained"],
+           ["Cameras", None, None, None],
+           ["Dome-CAM-01", "Camera", "Parking Lot, north", "Complete"]])
+
+    def all_items_colours():
+        ws = load_workbook(XLSX)["All items"]
+        return (ws.cell(3, 1).font.bold, ws.cell(4, 4).fill.fgColor.rgb[-6:],
+                ws.cell(6, 4).fill.fgColor.rgb[-6:], ws.cell(2, 1).fill.fgColor.rgb[-6:])
+    check("All items: door rows bold, Stage cells coloured, section rows charcoal", all_items_colours,
+          (True, theme.NOT_STARTED.lstrip("#"), theme.CONSTRAINED.lstrip("#"), theme.CHARCOAL.lstrip("#")))
+
+    def loose_section():
+        project = make_project()
+        project.add_device(Device("SPARE-1", "Motion sensor"))
+        return [row[0] for row in reports.all_rows(project.all_items()) if row[0] == "section"], \
+            [values[0] for kind, values in reports.all_rows(project.all_items())][-3:]
+    check("loose devices get their own section, before cameras", loose_section,
+          (["section", "section", "section"], ["SPARE-1", "Cameras", "Dome-CAM-01"]))
     check("Doors tab", lambda: read_xlsx(XLSX)["Doors"],
-          [["Door", "Reader label", "Location", "Devices", "Stage", "Completed on", "Notes"],
-           ["D101", None, "Main Lobby", 2, "Complete", today().isoformat(), None],
-           ["D102", None, "Server Room", 1, "Constrained", None, None]])
+          [["Door", "Reader label", "Location", "Devices", "Stage", "Constrained by", "Completed on", "Notes"],
+           ["D101", None, "Main Lobby", 2, "Complete", None, today().isoformat(), None],
+           ["D102", None, "Server Room", 1, "Constrained", "017: no reason given", None, None]])
     check("Devices tab: the panel board is left out of the ID", lambda: [row[:3] for row in read_xlsx(XLSX)["Devices"]],
           [["Door", "Device", "Type"], ["D101", "CR-101", "Card reader"], ["D101", "DC-101", "Door contact"],
            ["D102", "017", "Door contact"]])
@@ -273,17 +301,32 @@ try:
     def header_and_freeze():
         ws = load_workbook(XLSX)["Devices"]
         return ws["A1"].font.bold, ws["A1"].fill.fgColor.rgb[-6:], ws.freeze_panes, ws.auto_filter.ref
-    check("dark bold header, frozen, filter arrows", header_and_freeze, (True, "121315", "A2", "A1:H4"))
+    check("dark bold header, frozen, filter arrows", header_and_freeze, (True, "121315", "A2", "A1:I4"))
     check("summary: progress per type", lambda: read_xlsx(XLSX)["Summary"][3:7],
           [["Type", "Complete", "Total", "Percent"], ["Doors", 1, 2, 0.5], ["Devices", 0, 3, 0], ["Cameras", 1, 1, 1]])
     check("summary: stage counts", lambda: [row[:4] for row in read_xlsx(XLSX)["Summary"][8:13]],
           [["Stage", "Doors", "Devices", "Cameras"], ["Not started", 0, 2, 0], ["In progress", 0, 0, 0],
            ["Constrained", 1, 1, 0], ["Complete", 1, 0, 1]])
 
+    def reasons_in_report():
+        project = board_project()
+        project.find_device("LNL-1100-1/017").constrain("Waiting on another trade: drywall")
+        project.add_door(Door("D103"))                       # no devices
+        reports.export_xlsx(project.all_items(), XLSX, "PHX-TEST")
+        book = read_xlsx(XLSX)
+        return (book["Devices"][3][5:7], book["Doors"][2][5], book["All items"][6][4],
+                [row[:2] for row in book["Summary"][-5:]])
+    check("(2026-12-19) Constrained by: on every tab, board left out; Summary counts reasons, lists empty doors",
+          reasons_in_report,
+          (["Constrained", "Waiting on another trade: drywall"], "017: Waiting on another trade: drywall",
+           "Waiting on another trade: drywall",
+           [["Constrained by", "Items"], ["Waiting on another trade", 1], [None, None],
+            ["Doors with no devices (1): their stage can't follow devices", None], ["D103", None]]))
+
     def doors_only_tabs():
         reports.export_xlsx(doors_only().all_items(), XLSX, "DOORS-ONLY")
         return list(read_xlsx(XLSX))
-    check("only tabs for kinds the job has", doors_only_tabs, ["Summary", "Doors"])
+    check("only tabs for kinds the job has", doors_only_tabs, ["All items", "Summary", "Doors"])
 
     check("in the menu as 13 and 14", lambda: (main.ACTIONS.get("13"), main.ACTIONS.get("14")),
           (main.show_report, main.export_report))

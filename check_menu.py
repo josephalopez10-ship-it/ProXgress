@@ -134,10 +134,16 @@ check("no matches -> says so", scenario(main.search_items, ["zzz"], lambda p, r,
 check("returns False", scenario(main.search_items, ["lobby"], lambda p, r, o: r), False)
 
 print("\n--- set_item_stage ---")
-check("sets the chosen stage", scenario(main.set_item_stage, ["DC-101", "3"],
-      lambda p, r, o: (r, p.doors["D101"].devices[1].stage_name())), (True, "Constrained"))
-check("shows a numbered list", scenario(main.set_item_stage, ["DC-101", "3"],
-      lambda p, r, o: "1) Not started" in o and "3) Constrained" in o), True)
+# (2026-12-19) Constrained (3) now asks why: reason 3 (Waiting on another trade) + a detail.
+check("sets the chosen stage, with the reason", scenario(main.set_item_stage, ["DC-101", "3", "3", "drywall"],
+      lambda p, r, o: (r, p.doors["D101"].devices[1].stage_name(), p.doors["D101"].devices[1].constraint)),
+      (True, "Constrained", "Waiting on another trade: drywall"))
+check("shows a numbered list (stages, then reasons)", scenario(main.set_item_stage, ["DC-101", "3", "1", ""],
+      lambda p, r, o: "1) Not started" in o and "3) Constrained" in o and "1) No power" in o), True)
+check("a bad reason number -> False, nothing changed", scenario(main.set_item_stage, ["DC-101", "3", "99"],
+      lambda p, r, o: (r, p.doors["D101"].devices[1].stage_name())), (False, "Not started"))
+check("another stage asks no reason", scenario(main.set_item_stage, ["DC-101", "4"],
+      lambda p, r, o: (r, p.doors["D101"].devices[1].stage_name())), (True, "Complete"))
 check("not a number -> False, no crash", scenario(main.set_item_stage, ["DC-101", "abc"],
       lambda p, r, o: (r, p.doors["D101"].devices[1].stage_name())), (False, "Not started"))
 check("0 -> False", scenario(main.set_item_stage, ["DC-101", "0"], lambda p, r, o: r), False)

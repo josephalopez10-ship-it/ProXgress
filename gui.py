@@ -255,11 +255,13 @@ PHONE LAYOUT (step 8j)
 """
 
 import asyncio
+import threading
+import time
 from datetime import date, timedelta
 
 import flet as ft
 
-from proxgress import backup, importer, models, reports, storage, theme, ui
+from proxgress import backup, importer, models, reports, storage, theme, ui, users
 from proxgress.models import Camera, Device, Door, Project
 
 FILTERS = {"All": "All", "Door": "Doors", "Device": "Loose devices", "Camera": "Cameras",
@@ -352,8 +354,21 @@ def export_file_name(text, project_name):
 
 
 
+# ---------- The web version: several phones at once (2026-12-19, Claude, at Joseph's request) ----------
+# In the web version every browser that connects gets its own ProXgressApp, but they all run
+# in ONE Python program. If each loaded its own copy of a project, two phones saving would
+# overwrite each other's changes (the last save wins). So in the web version they SHARE one
+# Project object per project (SHARED_PROJECTS), saves take turns (SAVE_LOCK: a lock lets only
+# one thread through at a time), and after a save the others are told to redraw (pubsub:
+# Flet's way to send a message to the other sessions).
+SHARED_PROJECTS = {}            # (folder, project name) -> Project
+SAVE_LOCK = threading.Lock()
+FAILED_SIGN_INS = {}            # name -> (wrong tries in a row, time.time() of the last one)
+MAX_TRIES, LOCKOUT_SECONDS = 5, 300
+
+
 class ProXgressApp:
-    def __init__(self, page, folder=storage.DATA_DIR):
+    def __init__(self, page, folder=storage.DATA_DIR, user=None, shared=False):
         # Runs ONCE when the app starts: set up the window, build the parts that never go away
         # (the side menu and the content area), then show the first page.
         # self.<name> is the app's memory: every handler can read and change it later.
@@ -371,6 +386,14 @@ class ProXgressApp:
         self.replace_ok = False     # step 8f: True once the "already exists" warning has been shown
         self.add_kind = "Door"      # step 8g: which chip is selected in the Add item pop-up
         self.phone = False          # step 8j: True while the phone layout is showing
+        # (2026-12-19) The web version: who signed in (None in the desktop window), and whether
+        # projects are shared with the other phones. Crew (not admin) can't create or delete
+        # projects; the desktop window can do everything.
+        self.user = user
+        self.shared = shared
+        self.can_manage = user is None or users.is_admin(user, folder)
+        if shared:
+            page.pubsub.subscribe(self.on_other_change)
 
         # Window settings. The two themes are colour sets from theme.py; theme_mode picks one.
         page.title = "ProXgress"
@@ -384,13 +407,18 @@ class ProXgressApp:
         # It shows what a click switches TO: the app starts dark, so the sun (light mode).
         self.theme_button = ft.IconButton(icon=ft.Icons.LIGHT_MODE, tooltip="Light mode",
                                           on_click=self.toggle_theme)
+        # (2026-12-19) Signed in (web version): a person button to sign out, beside the moon/sun.
+        self.corner_buttons = [self.theme_button]
+        if user:
+            self.corner_buttons.append(ft.IconButton(ft.Icons.LOGOUT, tooltip=f"Signed in as {user}. Sign out",
+                                                     on_click=self.sign_out))
         # The side menu. selected_index is which entry is highlighted (0 = Projects).
         # destinations = its entries; leading = what's above them (the logo); trailing = below them.
         self.rail = ft.NavigationRail(
             selected_index=0,
             label_type=ft.NavigationRailLabelType.ALL,
             leading=ft.Container(theme.logo(), padding=ft.Padding.only(top=16, bottom=8)),
-            trailing=self.theme_button,
+            trailing=self.rail_corner(),
             destinations=[
                 ft.NavigationRailDestination(icon=ft.Icons.FOLDER_OUTLINED, selected_icon=ft.Icons.FOLDER,
                                              label="Projects"),
@@ -428,6 +456,13 @@ class ProXgressApp:
         page.on_resize = self.on_resize
         self.on_resize(None)
 
+    def rail_corner(self):
+        """(2026-12-19) What goes under the side menu: the moon/sun alone (desktop), or the
+        moon/sun with Sign out under it (web version)."""
+        if len(self.corner_buttons) == 1:
+            return self.theme_button
+        return ft.Column(self.corner_buttons, tight=True)
+
     def set_content(self, *controls):
         # Replace what's in the content area with these controls, stacked in a Column that
         # scrolls if they don't fit, then redraw. Most pages use this.
@@ -458,12 +493,13 @@ class ProXgressApp:
         self.page.appbar = self.app_bar if phone else None
         # A control can only be in ONE place on screen, so the moon/sun button moves:
         # into the top bar on a phone, back to the bottom of the rail when wide.
+        # (2026-12-19) corner_buttons: the moon/sun, plus Sign out in the web version.
         if phone:
             self.rail.trailing = None
-            self.app_bar.actions = [self.theme_button]
+            self.app_bar.actions = list(self.corner_buttons)
         else:
             self.app_bar.actions = []
-            self.rail.trailing = self.theme_button
+            self.rail.trailing = self.rail_corner()
         self.content.padding = 12 if phone else 24     # less empty edge on a small screen
 
     def dialog_width(self, wanted):
@@ -529,7 +565,8 @@ class ProXgressApp:
                          ft.Row([ft.OutlinedButton("Back up now", icon=ft.Icons.BACKUP,
                                                    on_click=self.backup_now, disabled=not names),
                                  ft.FilledButton("New project", icon=ft.Icons.ADD,
-                                                 on_click=self.new_project_dialog)], wrap=True)],
+                                                 on_click=self.new_project_dialog,
+                                                 visible=self.can_manage)], wrap=True)],   # (2026-12-19) admins
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True)
         if not names:
             self.set_content(header, ft.Text("No projects yet. Click New project to start one."))
@@ -578,7 +615,8 @@ class ProXgressApp:
             # Step 8i: a delete button on the right. Its own lambda, so it opens the delete
             # pop-up for THIS project; clicking it doesn't also open the project.
             trailing=ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip="Delete project",
-                                   on_click=lambda e: self.delete_project_dialog(name)),
+                                   on_click=lambda e: self.delete_project_dialog(name),
+                                   visible=self.can_manage),       # (2026-12-19) admins only
             on_click=lambda e: self.open_project(name)     # each tile remembers its own name
         ))
 
@@ -588,11 +626,57 @@ class ProXgressApp:
             - highlight "Dashboard" in the rail: self.rail.selected_index = 1
             - self.show_dashboard()    (it calls page.update() for you)
         """
-        self.project = storage.load_project(name, self.folder)   # remembered for every page
+        self.project = self.load_project(name)                    # remembered for every page
         self.selected = None        # step 8d: an item from the OLD project must not stay open
-        self.rail.selected_index = 1                             # highlight Dashboard
+        # highlight Dashboard (2026-12-19: on the phone's bottom bar too; it stayed on Projects)
+        self.rail.selected_index = self.nav_bar.selected_index = 1
         self.show_dashboard()
 
+
+    def load_project(self, name):
+        """(2026-12-19) The project called name: from the file, or in the web version the copy
+        every phone shares (loaded from the file the first time anyone opens it)."""
+        if not self.shared:
+            return storage.load_project(name, self.folder)
+        key = (str(self.folder), name)
+        with SAVE_LOCK:
+            if key not in SHARED_PROJECTS:
+                SHARED_PROJECTS[key] = storage.load_project(name, self.folder)
+            return SHARED_PROJECTS[key]
+
+    def tell_others(self, message):
+        """(2026-12-19) Web version: tell the other phones something changed, e.g.
+        {"project": "PHX53"} (redraw it) or {"projects": True} (the list of projects)."""
+        if self.shared:
+            self.page.pubsub.send_others(message)
+
+    def on_other_change(self, message):
+        """(2026-12-19) Another phone changed something (see tell_others): redraw this one.
+        An item open here that the other phone deleted is closed; so is a deleted project."""
+        if not isinstance(message, dict):
+            return
+        if message.get("deleted") and self.project is not None and self.project.name == message["deleted"]:
+            self.project, self.selected = None, None
+            self.go_to(0)
+            self.page.show_dialog(ft.SnackBar(ft.Text(f"Project {message['deleted']} was deleted on another device.")))
+            return
+        if message.get("project") and (self.project is None or self.project.name != message["project"]):
+            return                             # a project this phone hasn't got open
+        if self.selected is not None and self.project is not None and not any(
+                item is self.selected for item in self.project.all_items()):
+            self.selected = None
+        if self.selecting:                     # don't throw away someone's ticks mid-way
+            return
+        self.on_nav_change(None)               # redraw whichever page is showing
+        if self.selected is not None and self.rail.selected_index == 2:
+            self.show_detail()
+
+    def sign_out(self, e):
+        """(2026-12-19) The Sign out button (web version): back to the sign-in screen."""
+        self.page.pubsub.unsubscribe_all()
+        self.page.controls.clear()
+        self.page.navigation_bar = self.page.appbar = self.page.on_resize = None
+        show_sign_in(self.page, self.folder)
 
     def new_project_dialog(self, e):
         # A pop-up box (AlertDialog) asking for a name. Its buttons get their own handlers.
@@ -610,8 +694,10 @@ class ProXgressApp:
                 name_field.error = f"{name} already exists"
                 self.page.update()
                 return
-            storage.save_project(Project(name), self.folder)
+            with SAVE_LOCK:                                     # (2026-12-19) see SAVE_LOCK
+                storage.save_project(Project(name), self.folder)
             self.page.pop_dialog()                              # close the pop-up
+            self.tell_others({"projects": True})
             self.open_project(name)
 
         name_field.on_submit = create          # pressing Enter in the box does the same as Create
@@ -658,7 +744,11 @@ class ProXgressApp:
                     ft.Row([ft.OutlinedButton("Import PDF", icon=ft.Icons.UPLOAD_FILE,
                                               on_click=self.import_dialog),
                             ft.OutlinedButton("Export report", icon=ft.Icons.SAVE_ALT,
-                                              on_click=self.export_dialog, disabled=not items)],
+                                              on_click=self.export_dialog, disabled=not items),
+                            # (2026-12-19) the same pop-up, for the weekly report
+                            ft.OutlinedButton("Weekly report", icon=ft.Icons.DATE_RANGE,
+                                              on_click=lambda e: self.export_dialog(e, weekly=True),
+                                              disabled=not items)],
                            wrap=True)],
                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True),
             ft.Text(ui.project_summary(self.project)),
@@ -683,8 +773,35 @@ class ProXgressApp:
             *top,
             card_area,
             *[self.stages_card(row[0]) for row in progress],          # one stage chart per type
+            self.attention_card(items),                                # (2026-12-19) why blocked
             self.weekly_card(items),                                   # (2026-12-19) per week
         )
+
+    def attention_card(self, items):
+        """(2026-12-19, Claude, at Joseph's request) "Needs attention": how many items are
+        Constrained for each reason (reports.constraint_counts), as purple bars, and how many
+        doors have no devices (reports.empty_doors). Click the purple button to see them all
+        in the Items list (the Constrained filter)."""
+        counts = reports.constraint_counts(items)
+        empty = reports.empty_doors(items)
+        title = ft.Text("Needs attention", size=16, weight=ft.FontWeight.BOLD)
+        most = max([count for reason, count in counts], default=0)
+        rows = [self.stage_row(reason, count, most, theme.CONSTRAINED) for reason, count in counts]
+        if not rows:
+            rows = [ft.Text("Nothing is constrained.", italic=True, size=13)]
+        else:
+            rows.append(ft.TextButton("See constrained items", icon=ft.Icons.BLOCK,
+                                      on_click=lambda e: self.show_filtered("Constrained")))
+        if empty:
+            rows.append(ft.Text(f"⚠ {len(empty)} door{'s' if len(empty) != 1 else ''} with no devices "
+                                "(their stage can't follow devices): " + ", ".join(d.item_id for d in empty[:5])
+                                + (" ..." if len(empty) > 5 else ""), size=13))
+        return ft.Card(content=ft.Container(padding=20, content=ft.Column([title, *rows], spacing=8)))
+
+    def show_filtered(self, key):
+        """(2026-12-19) Go to the Items page with one filter chip on, e.g. "Constrained"."""
+        self.filter, self.search_text, self.page_number = key, "", 0
+        self.go_to(2)
 
     def week_text(self, items):
         """(Step 9, Claude) Two lines:  "Completed this week (since Mon 7 Dec 2026): 12"
@@ -955,6 +1072,10 @@ class ProXgressApp:
             count = len(item.devices)
             # "1 device" but "2 devices": the one-line if/else adds an s only when needed.
             parts.append(f"{count} device{'s' if count > 1 else ''}")
+        elif isinstance(item, Door):           # (2026-12-19) its stage can't follow devices
+            parts.append("⚠ no devices")
+        if item.is_constrained():              # (2026-12-19) why it's blocked
+            parts.append(f"⊘ {item.blocked_by() or 'no reason given'}")
         # Highlighted when it's open, or when one of ITS devices is open in the panel
         # (the device has no row of its own, so its door's row shows where you are).
         # isinstance comes first: if nothing is open, self.selected is None, and "and" stops
@@ -1043,8 +1164,16 @@ class ProXgressApp:
         """A stage button in Select mode: set every ticked item to stage (models.set_stage_many:
         a door takes its devices with it, except to Constrained), save once, leave Select mode,
         and offer Undo for the lot."""
+        if stage == "Constrained":             # (2026-12-19) ask why first, then come back here
+            self.reason_dialog(f"Why are these {len(self.chosen)} constrained?",
+                               lambda reason: self.finish_bulk(stage, reason))
+            return
+        self.finish_bulk(stage)
+
+    def finish_bulk(self, stage, reason=""):
+        """apply_bulk's second half, after the reason pop-up when it's Constrained."""
         count = len(self.chosen)
-        changed = models.set_stage_many(self.chosen, stage)
+        changed = models.set_stage_many(self.chosen, stage, reason)
         self.save()
         self.selecting = True                  # toggle_selecting flips it off and tidies up
         self.toggle_selecting(None)
@@ -1073,8 +1202,11 @@ class ProXgressApp:
 
     # ---------- Detail panel (step 8d) ----------
     def save(self):
-        """Write the open project to its file (with the .bak backup, as always)."""
-        storage.save_project(self.project, self.folder)
+        """Write the open project to its file (with the .bak backup, as always).
+        (2026-12-19) Saves take turns (SAVE_LOCK), and the other phones are told to redraw."""
+        with SAVE_LOCK:
+            storage.save_project(self.project, self.folder)
+        self.tell_others({"project": self.project.name})
 
     def select_item(self, item):
         """Open the panel for item. Called by a row's on_click."""
@@ -1128,9 +1260,10 @@ class ProXgressApp:
         self.back_button = ft.TextButton("Back one stage", icon=ft.Icons.UNDO,
                                          disabled=item.stage == 0, on_click=self.back_stage)
         # (2026-12-13) Mark it blocked. The Next button then reads "Next stage: In progress".
+        # (2026-12-19) It asks why (reason_dialog). Already Constrained: it changes the reason.
         self.constrained_button = ft.OutlinedButton(
-            "Constrained", icon=ft.Icons.BLOCK, tooltip="Blocked: say why in a note",
-            disabled=item.is_constrained() or item.is_complete(), on_click=self.mark_constrained)
+            "Change reason" if item.is_constrained() else "Constrained", icon=ft.Icons.BLOCK,
+            tooltip="Blocked: pick why", disabled=item.is_complete(), on_click=self.mark_constrained)
 
         # Notes: one line each, or a hint when there are none. Then a box to add one
         # (pressing Enter in the box does the same as the send button).
@@ -1262,35 +1395,69 @@ class ProXgressApp:
         )
 
     def mark_constrained(self, e):
-        """(2026-12-13) The Constrained button: mark the open item blocked, with Undo, and put
-        the cursor in the note box so the reason can be typed straight away."""
+        """(2026-12-13) The Constrained button: mark the open item blocked, with Undo.
+        (2026-12-19, Claude, at Joseph's request) It asks WHY first (reason_dialog)."""
         item = self.selected
-        old = item.stage                       # BEFORE changing it: Undo needs it (as in jump_to_stage)
-        item.set_stage("Constrained")          # a door device also makes its door Constrained (models.py)
+        self.reason_dialog(f"Why is {item.name} constrained?",
+                           lambda reason: self.constrain_item(item, reason), item.constraint)
+
+    def constrain_item(self, item, reason):
+        """The reason pop-up's Save: mark item Constrained with that reason, with Undo."""
+        old, old_reason = item.stage, item.constraint   # BEFORE changing it: Undo needs them
+        item.constrain(reason)                 # a door device also makes its door Constrained (models.py)
         self.save()                            # then the usual steps: save, redraw panel and list
         self.show_detail()
-        # autofocus puts the typing cursor in a box when it first appears on screen. show_detail
-        # just made a NEW note box, and refresh_items (next) draws it, so it lands there.
-        self.note_field.autofocus = True
         self.refresh_items()
-        self.offer_undo(f"{item.name}: Constrained. Add a note saying why.", item, old)
+        self.offer_undo(f"{item.name}: Constrained ({reason or 'no reason given'})", item, old, old_reason)
+
+    # ---------- Why is it constrained? (2026-12-19, Claude, at Joseph's request) ----------
+    def reason_dialog(self, title, on_save, current=""):
+        """A pop-up to pick why something is Constrained (models.CONSTRAINT_REASONS), with a
+        box for a few more words. Save calls on_save(reason text), e.g.
+            "Waiting on another trade: drywall"      or just      "No power"
+        current: the reason it has now, so "Change reason" starts on it."""
+        group = models.reason_group(current) if current else models.CONSTRAINT_REASONS[0]
+        if group not in models.CONSTRAINT_REASONS:
+            group = "Other"
+        # The words after "reason: " (or a whole typed reason, for Other) go in the box.
+        extra = current.split(": ", 1)[1] if ": " in current else ("" if current == group else current)
+        self.reason_choice = ft.RadioGroup(value=group, content=ft.Column(
+            [ft.Radio(value=reason, label=reason) for reason in models.CONSTRAINT_REASONS], spacing=0))
+        self.reason_field = ft.TextField(label="More detail (optional)", value=extra, dense=True,
+                                         hint_text="e.g. drywall, lift broken, part on order")
+        self.reason_save = lambda e: self.save_reason(on_save)
+        self.page.show_dialog(ft.AlertDialog(
+            title=ft.Text(title),
+            content=ft.Column([self.reason_choice, self.reason_field], tight=True,
+                              width=self.dialog_width(400), spacing=8, scroll=ft.ScrollMode.AUTO),
+            actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()),
+                     ft.FilledButton("Save", on_click=self.reason_save)],
+        ))
+
+    def save_reason(self, on_save):
+        """The reason pop-up's Save button: close it, then hand the reason text on."""
+        reason = models.with_detail(self.reason_choice.value, self.reason_field.value or "")
+        self.page.pop_dialog()
+        on_save(reason)
 
     def advance_device(self, device):
         """(2026-12-13) The arrow on a device in its door's panel: one stage on, with Undo."""
         if device.is_complete():               # the arrow is greyed out then, but be safe anyway
             return
-        old = device.stage                     # for Undo
+        old, old_reason = device.stage, device.constraint   # for Undo
         device.advance()                       # the device, not self.selected (that's the door)
         self.save()
         self.show_detail()                     # the door's panel again, with the device's new stage
         self.refresh_items()                   # the door's row too: its stage may have followed
-        self.offer_undo(f"{device.name}: {device.stage_name()}", device, old)
+        self.offer_undo(f"{device.name}: {device.stage_name()}", device, old, old_reason)
 
     def add_note(self, e):
         """Add what's typed in the note box to the open item, save, and redraw the panel."""
         text = self.note_field.value.strip()
         if not text:                           # ignore an empty box
             return
+        if self.user:                          # (2026-12-19) web version: who wrote it
+            text = f"{self.user}: {text}"
         self.selected.add_note(text)
         self.save()
         self.show_detail()                     # a new, empty note box and the new note in the list
@@ -1435,7 +1602,13 @@ class ProXgressApp:
         # (2026-12-13) A re-import can change nothing but reader labels: that still needs applying.
         # .get(key, 0): 0 if the report has no "labels_added" (e.g. a report made by older code).
         labels = report.get("labels_added", 0)
-        if total == 0 and labels == 0:
+        # (2026-12-19, Claude) A revised drawing may change details of items already in the
+        # project. They're listed in the report; this tick box says whether to update them.
+        changed = len(report.get("changed", []))
+        self.update_changed_box = ft.Checkbox(
+            label=f"Also update the {changed} changed detail{'s' if changed != 1 else ''} from the drawing",
+            value=True, visible=changed > 0)
+        if total == 0 and labels == 0 and changed == 0:
             note = ft.Text("Nothing new to import.", weight=ft.FontWeight.BOLD)
             actions = [ft.FilledButton("Close", on_click=self.close_import)]
         else:
@@ -1443,14 +1616,16 @@ class ProXgressApp:
                            weight=ft.FontWeight.BOLD)
             actions = [ft.TextButton("Cancel", on_click=self.close_import),
                        # Says what it'll do: import items if there are any, else just fill in labels.
-                       ft.FilledButton(f"Import {total} items" if total else f"Fill in {labels} labels",
+                       ft.FilledButton(f"Import {total} items" if total else
+                                       f"Fill in {labels} labels" if labels else "Apply changes",
                                        icon=ft.Icons.DOWNLOAD_DONE,
                                        on_click=self.apply_import)]
         self.import_box.title = ft.Text("Import preview")
         # The list of devices without a door can be long: this part scrolls, the note doesn't.
         # Its height fits the lines (about 20 px each), up to 300 px; past that it scrolls.
         self.import_box.content = ft.Column(
-            [note, ft.Column(lines, spacing=2, scroll=ft.ScrollMode.AUTO, height=min(300, 20 * len(lines)))],
+            [note, ft.Column(lines, spacing=2, scroll=ft.ScrollMode.AUTO, height=min(300, 20 * len(lines))),
+             self.update_changed_box],         # (2026-12-19) hidden when nothing changed
             tight=True, width=self.dialog_width(480), spacing=12)
         self.import_box.actions = actions
         self.page.update()
@@ -1503,26 +1678,37 @@ class ProXgressApp:
             5. self.page.show_dialog(ft.SnackBar(ft.Text(f"Imported {...} items.")))
                with added_total(report) in the {...}
         """
-        report = importer.import_rows(self.project, self.pending_rows)
+        # (2026-12-19) update_changed: the preview's tick box (getattr: False if it never showed)
+        box = getattr(self, "update_changed_box", None)
+        report = importer.import_rows(self.project, self.pending_rows,
+                                      update_changed=bool(box and box.visible and box.value))
         self.save()
         self.close_import(None)
         self.show_dashboard()
         self.page.show_dialog(ft.SnackBar(ft.Text(f"Imported {added_total(report)} items.")))
 
     # ---------- Export to CSV (step 8f) ----------
-    def export_dialog(self, e):
-        """The Export report button's handler: open the pop-up that asks for a file name."""
+    def export_dialog(self, e, weekly=False):
+        """The Export report button's handler: open the pop-up that asks for a file name.
+        (2026-12-19) weekly=True: the Weekly report button, the same pop-up for the weekly
+        report (what was completed and newly constrained this week, and what's still open)."""
         self.replace_ok = False
-        self.export_field = ft.TextField(label="File name", value=self.project.name, suffix=".xlsx",
+        self.export_weekly = weekly
+        start = reports.week_start(models.today())
+        name = f"{self.project.name} week {start.isoformat()}" if weekly else self.project.name
+        self.export_field = ft.TextField(label="File name", value=name, suffix=".xlsx",
                                          autofocus=True, on_change=self.export_name_changed,
                                          on_submit=self.save_export)   # Enter = click Export
         self.export_message = ft.Text()        # the "already exists" warning goes here
         self.export_button = ft.FilledButton("Export", icon=ft.Icons.SAVE_ALT, on_click=self.save_export)
         count = len(self.project.all_items())
         self.page.show_dialog(ft.AlertDialog(
-            title=ft.Text("Export report"),
+            title=ft.Text("Weekly report" if weekly else "Export report"),
             content=ft.Column([
-                ft.Text(f"All {count} items go into an Excel report in {reports.EXPORT_DIR}: a summary, "
+                ft.Text(f"An Excel file in {reports.EXPORT_DIR} for the week since {short_date(start)}: "
+                        "what was completed, what's newly constrained, and what's still open."
+                        if weekly else
+                        f"All {count} items go into an Excel report in {reports.EXPORT_DIR}: a summary, "
                         "then a tab each for doors, devices and cameras, stages in colour."),
                 ft.Text("It's client data: keep it to the job, like the drawings.", size=12, italic=True),
                 self.export_field,
@@ -1573,9 +1759,14 @@ class ProXgressApp:
         if path.exists() and not self.replace_ok:
             self.ask_replace(path)
             return
-        count = reports.export_xlsx(self.project.all_items(), path, self.project.name)
+        if getattr(self, "export_weekly", False):    # (2026-12-19) the Weekly report button
+            count = reports.export_weekly_xlsx(self.project.all_items(), path, self.project.name, models.today())
+            message = f"Weekly report ({count} completed this week) saved to {path}"
+        else:
+            count = reports.export_xlsx(self.project.all_items(), path, self.project.name)
+            message = f"Exported {count} items to {path}"
         self.page.pop_dialog()
-        self.page.show_dialog(ft.SnackBar(ft.Text(f"Exported {count} items to {path}")))
+        self.page.show_dialog(ft.SnackBar(ft.Text(message)))
 
 
     # ---------- Add an item (step 8g) ----------
@@ -1852,15 +2043,16 @@ class ProXgressApp:
 
         
     # ---------- Set a stage directly, delete an item or a project (step 8i) ----------
-    def offer_undo(self, message, item, old_stage):
+    def offer_undo(self, message, item, old_stage, old_reason=""):
         """A message at the bottom of the window with an Undo button that puts item back at
-        old_stage. (See SETTING A STAGE DIRECTLY at the top.)"""
+        old_stage. (See SETTING A STAGE DIRECTLY at the top.)
+        (2026-12-19) old_reason: its Constrained reason before, so Undo puts that back too."""
         self.page.show_dialog(ft.SnackBar(ft.Text(message), action="Undo",
-                                          on_action=lambda e: self.restore_stage(item, old_stage)))
+                                          on_action=lambda e: self.restore_stage(item, old_stage, old_reason)))
 
-    def restore_stage(self, item, old_stage):
+    def restore_stage(self, item, old_stage, old_reason=""):
         """Undo's handler: the same four steps as any change."""
-        item.stage = old_stage
+        item.restore_stage(old_stage, old_reason)
         self.save()
         self.show_detail()
         self.refresh_items()
@@ -1880,12 +2072,15 @@ class ProXgressApp:
         if index == self.selected.stage:
             return
         item = self.selected
-        old = item.stage
+        if item.STAGES[index] == "Constrained":   # (2026-12-19) ask why, like the Constrained button
+            self.mark_constrained(None)
+            return
+        old, old_reason = item.stage, item.constraint
         item.stage = index
         self.save()
         self.show_detail()
         self.refresh_items()
-        self.offer_undo(f"{item.name}: {item.stage_name()}", item, old)
+        self.offer_undo(f"{item.name}: {item.stage_name()}", item, old, old_reason)
 
     # ---------- Move a device (2026-12-19, Claude, at Joseph's request) ----------
     def move_dialog(self, e):
@@ -1951,14 +2146,10 @@ class ProXgressApp:
                                  (its door's list of devices; item.door IS the Door object)
         Nothing to return. isinstance, and item.door is None for a loose device.
         """
-        if isinstance(item, Door):
-            self.project.delete_door(item.item_id)
-        elif isinstance(item, Camera):
-            self.project.delete_camera(item.item_id)
-        elif item.door is None:
-            self.project.delete_device(item.item_id)
-        else:
-            item.door.remove_device(item)      # (2026-12-13) also re-checks the door's stage
+        # (2026-12-19, Claude) One call for every kind now: Project.delete_item does the
+        # if/elif above (door, camera, loose or door device) and also remembers the ID, so a
+        # re-import of the drawing doesn't bring the item back.
+        self.project.delete_item(item)
 
     def confirm_delete_item(self, e):
         """STEP 8i. The pop-up's Delete button.
@@ -2018,7 +2209,10 @@ class ProXgressApp:
             4. self.show_projects()          (the list without it)
             5. self.page.show_dialog(ft.SnackBar(ft.Text(f"Deleted project {name}.")))
         """
-        storage.delete_project(name, self.folder)
+        with SAVE_LOCK:                        # (2026-12-19) web version: shared copy goes too
+            storage.delete_project(name, self.folder)
+            SHARED_PROJECTS.pop((str(self.folder), name), None)
+        self.tell_others({"deleted": name, "projects": True})
         # Was it the open one? Check "is not None" FIRST: if no project is open, the
         # .name on the right would crash, and "and" never gets that far when the left is False.
         if self.project is not None and self.project.name == name:
@@ -2029,10 +2223,59 @@ class ProXgressApp:
         self.page.show_dialog(ft.SnackBar(ft.Text(f"Deleted project {name}.")))
 
 
+def show_sign_in(page, folder=storage.DATA_DIR):
+    """(2026-12-19, Claude, at Joseph's request) The web version's first screen: name and
+    password (see proxgress/users.py). Right -> the app, shared with the other phones.
+    5 wrong tries in a row for a name lock it for 5 minutes."""
+    page.title = "ProXgress"
+    page.theme, page.dark_theme = theme.light_theme(), theme.dark_theme()
+    page.theme_mode = ft.ThemeMode.DARK
+    page.padding = 0
+    name_field = ft.TextField(label="Name", autofocus=True, width=300)
+    password_field = ft.TextField(label="Password", password=True, can_reveal_password=True, width=300)
+    message = ft.Text(color=ft.Colors.ERROR)
+
+    def sign_in(e):
+        name = users.clean_name(name_field.value or "")
+        tries, last = FAILED_SIGN_INS.get(name, (0, 0))
+        if tries >= MAX_TRIES and time.time() - last < LOCKOUT_SECONDS:
+            message.value = "Too many wrong tries. Wait a few minutes and try again."
+            page.update()
+            return
+        user = users.check_password(name, password_field.value or "", folder)
+        if user is None:
+            FAILED_SIGN_INS[name] = (tries + 1 if tries < MAX_TRIES else 1, time.time())
+            message.value = "Wrong name or password."
+            password_field.value = ""
+            page.update()
+            return
+        FAILED_SIGN_INS.pop(name, None)
+        page.controls.clear()
+        ProXgressApp(page, folder, user=user, shared=True)
+
+    name_field.on_submit = password_field.on_submit = sign_in
+    if users.load_users(folder):
+        form = [name_field, password_field, message, ft.FilledButton("Sign in", icon=ft.Icons.LOGIN, on_click=sign_in)]
+    else:                                      # nobody can sign in yet: say how to add someone
+        form = [ft.Text("No accounts yet. On the Pi, in the ProXgress folder, run:"),
+                ft.Text(".venv/bin/python -m proxgress.users add YOUR-NAME", selectable=True,
+                        font_family="monospace"),
+                ft.Text("then reload this page.")]
+    page.add(ft.Container(ft.Column([theme.logo(), *form], spacing=16, tight=True,
+                                    horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+                          alignment=ft.Alignment.CENTER, expand=True, padding=24))
+    page.update()
+
+
 def main(page):
     # Flet calls this once the window is open, handing it the page. From here on, nothing
     # runs until something on screen fires a handler.
-    ProXgressApp(page)
+    # (2026-12-19) In a phone's browser (page.web) the sign-in screen comes first; the
+    # desktop window on the Pi opens straight away, as before.
+    if page.web:
+        show_sign_in(page)
+    else:
+        ProXgressApp(page)
     # (Step 10, Claude) The daily backup, made here and not in __init__: the checks build
     # ProXgressApp with a test folder, and must never back up (or touch) the real data/.
     message = backup.auto_backup()

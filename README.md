@@ -15,7 +15,8 @@ ProXgress/
 │   ├── importer.py     reads riser schedules from a drawing PDF (pdfplumber)
 │   ├── reports.py      progress reports and the Excel report export (exports go in data/exports/)
 │   ├── theme.py        GUI colours from the ProXecurity logo, light and dark themes (starts dark)
-│   └── backup.py       daily dated backups of every project (data/backups/)
+│   ├── backup.py       daily dated backups of every project (data/backups/)
+│   └── users.py        sign-in accounts for the web version (data/users.json)
 ├── main.py             the terminal app: run  python main.py
 ├── gui.py              the desktop app (Flet): run  python gui.py
 ├── check_models.py     checks for models.py
@@ -28,6 +29,11 @@ ProXgress/
 ├── check_names.py      checks for item names and search (step 7)
 ├── check_history.py    checks for stage-change dates (step 9)
 ├── check_backup.py     checks for backups (step 10)
+├── check_bulk.py       checks for setting many stages at once
+├── check_reasons.py    checks for reasons on Constrained items
+├── check_weekly.py     checks for the weekly report
+├── check_reimport.py   checks for re-importing a revised drawing
+├── check_web.py        checks for sign-in and several phones at once
 ├── check_gui.py        checks for gui.py (no window opens)
 ├── requirements.txt    packages the app needs (added as we go)
 ├── data/               your job data — NOT copied with the code (see below)

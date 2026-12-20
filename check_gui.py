@@ -184,8 +184,11 @@ try:
           lambda: [card.content.content.controls[0].value for card in dashboard_for(mixed())[4].controls],
           ["Door", "Camera"])
     check("then one stage chart per type",
-          lambda: [c.content.content.controls[0].value for c in dashboard_for(mixed())[5:-1]],   # [-1]: per week
+          lambda: [c.content.content.controls[0].value for c in dashboard_for(mixed())[5:-2]],   # [-2:]: below
           ["Doors by stage", "Cameras by stage"])
+    check("(2026-12-19) then Needs attention, then Completed per week",
+          lambda: [c.content.content.controls[0].value for c in dashboard_for(mixed())[-2:]],
+          ["Needs attention", "Completed per week"])
     check("Doors chart: Complete bar is 1 of the biggest (2 not started)",
           lambda: dashboard_for(mixed())[5].content.content.controls[-1].controls[1].value, 0.5)
     check("an empty project shows a hint, not a crash",
@@ -476,25 +479,67 @@ try:
 
     print("\n--- Constrained (added by Claude, 2026-12-13) ---")
 
+    def pick_reason(page, reason="No power", detail=""):
+        """(2026-12-19) The "Why is it constrained?" pop-up is open: pick reason, type detail,
+        click Save (the pop-up's last button)."""
+        dialog = page.dialogs[-1]
+        dialog.content.controls[0].value = reason            # the RadioGroup
+        dialog.content.controls[1].value = detail            # the More detail box
+        dialog.actions[-1].on_click(None)
+
     def constrained_clicked():
         app, page = items_page()
         row_for(app, "2").on_click(None)
         app.constrained_button.on_click(None)
+        asked = type(page.dialogs[-1]).__name__, page.dialogs[-1].title.value
+        pick_reason(page, "Waiting on another trade", "drywall")
         on_disk = storage.load_project("SITE", TEMP).doors["2"]
         row = row_for(app, "2")
         bar = page.dialogs[-1]
-        return (on_disk.stage_name(), row.trailing.value, row.leading.color, app.constrained_button.disabled,
-                app.next_button.content, bar.content.value, bar.action, app.note_field.autofocus)
-    check("Constrained button: saved, row purple, button greyed, Next = In progress, Undo, note box ready",
+        return (asked, on_disk.stage_name(), on_disk.constraint, row.trailing.value, row.leading.color,
+                app.constrained_button.content, app.next_button.content, bar.content.value, bar.action)
+    # (2026-12-19) It asks why first; the button then reads "Change reason".
+    check("Constrained button: asks why, saved with the reason, row purple, Next = In progress, Undo",
           constrained_clicked,
-          ("Constrained", "Constrained", theme.CONSTRAINED, True, "Next stage: In progress",
-           "2 - CFS-ROOF: Constrained. Add a note saying why.", "Undo", True))
+          (("AlertDialog", "Why is 2 - CFS-ROOF constrained?"), "Constrained",
+           "Waiting on another trade: drywall", "Constrained", theme.CONSTRAINED, "Change reason",
+           "Next stage: In progress", "2 - CFS-ROOF: Constrained (Waiting on another trade: drywall)", "Undo"))
+
+    def cancelled_reason():
+        app, page = items_page()
+        row_for(app, "2").on_click(None)
+        app.constrained_button.on_click(None)
+        page.dialogs[-1].actions[0].on_click(None)           # Cancel
+        return page.dialogs, storage.load_project("SITE", TEMP).doors["2"].stage_name()
+    check("Cancel in the reason pop-up changes nothing", cancelled_reason, ([], "Not started"))
+
+    def change_reason():
+        app, page = items_page()
+        app.project.doors["2"].constrain("No access")
+        row_for(app, "2").on_click(None)
+        app.constrained_button.on_click(None)
+        start = page.dialogs[-1].content.controls[0].value
+        pick_reason(page, "No power")
+        page.dialogs[-1].on_action(None)                     # Undo: the old reason comes back
+        return start, storage.load_project("SITE", TEMP).doors["2"].constraint
+    check("Change reason starts on the current one; Undo brings the old reason back", change_reason,
+          ("No access", "No access"))
+
+    def reason_on_row():
+        app, page = items_page()
+        app.project.doors["2"].devices[0].constrain("No power")
+        app.refresh_items()
+        return row_for(app, "2").subtitle.value, [line for line in app.project.doors["2"].details()
+                                                    if line.startswith("Constrained")]
+    check("the row and the details say why (a door shows its device's reason)", reason_on_row,
+          ("Door · Roof · 1 device · ⊘ RDR-2: No power", ["Constrained by: RDR-2: No power"]))
 
     def constrained_undone():
         app, page = items_page()
         app.project.doors["2"].set_stage("In progress")
         row_for(app, "2").on_click(None)
         app.constrained_button.on_click(None)
+        pick_reason(page)
         page.dialogs[-1].on_action(None)
         return storage.load_project("SITE", TEMP).doors["2"].stage_name()
     check("Undo puts it back to the stage before", constrained_undone, "In progress")
@@ -659,6 +704,38 @@ try:
     check("pop-up closed, 'Imported 7 items.' message, dashboard redrawn", after_import,
           (["SnackBar"], "Imported 7 items.", "ALPHA: 1 of 9 complete (11.1%)"))
 
+    def reimport_changed(tick):
+        """(2026-12-19) Import, change a device by hand, read the same PDF again: the preview
+        lists the difference and offers to update it from the drawing."""
+        def run():
+            app, page = alpha_app()
+            read(app, str(PDF))
+            page.dialogs[-1].actions[-1].on_click(None)
+            app.project.find_device("AC-017").device_type = "WRONG"
+            read(app, str(PDF))
+            box = app.update_changed_box
+            shown_box = box.visible, box.label, page.dialogs[-1].actions[-1].content
+            box.value = tick
+            page.dialogs[-1].actions[-1].on_click(None)       # Apply changes
+            return shown_box, storage.load_project("ALPHA", TEMP).find_device("AC-017").device_type
+        return run
+    check("re-import: a changed detail is offered, ticked -> updated from the drawing", reimport_changed(True),
+          ((True, "Also update the 1 changed detail from the drawing", "Apply changes"), "CARD READER"))
+    check("re-import: unticked -> left as it was", reimport_changed(False),
+          ((True, "Also update the 1 changed detail from the drawing", "Apply changes"), "WRONG"))
+
+    def reimport_deleted():
+        app, page = alpha_app()
+        read(app, str(PDF))
+        page.dialogs[-1].actions[-1].on_click(None)
+        app.delete_item_from_project(app.project.find_device("LNL-1100-1/050"))   # the loose power fail
+        app.save()
+        read(app, str(PDF))
+        return page.dialogs[-1].actions[-1].content, any("Deleted before" in c.value
+                                                          for c in page.dialogs[-1].content.controls[1].controls)
+    check("re-import: a deleted item isn't brought back (and the preview says so)", reimport_deleted,
+          ("Close", True))
+
     def twice():
         app, page = alpha_app()
         read(app, str(PDF))
@@ -709,7 +786,21 @@ try:
         return shown(app)[0].controls[1].controls
 
     check("dashboard: Import PDF and Export CSV buttons",
-          lambda: [b.content for b in export_buttons(alpha_app()[0])], ["Import PDF", "Export report"])
+          lambda: [b.content for b in export_buttons(alpha_app()[0])], ["Import PDF", "Export report", "Weekly report"])
+
+    def weekly_from_dashboard():
+        app, page = alpha_app()
+        start = reports.week_start(_models.today())
+        export_buttons(app)[2].on_click(None)          # Weekly report
+        first = app.export_field.value, page.dialogs[-1].title.value
+        app.export_button.on_click(None)
+        path = reports.EXPORT_DIR / f"ALPHA week {start.isoformat()}.xlsx"
+        message = page.dialogs[-1].content.value      # the count depends on the real date: not checked
+        return first, path.exists(), load_workbook(path).sheetnames, message.startswith("Weekly report ("), \
+            message.endswith(f"completed this week) saved to {path}")
+    check("(2026-12-19) Weekly report: named after the week, writes the weekly file", weekly_from_dashboard,
+          ((f"ALPHA week {reports.week_start(_models.today()).isoformat()}", "Weekly report"), True, ["This week"],
+           True, True))
 
     def empty_project_export():
         app, page = make_app()
@@ -1036,6 +1127,8 @@ try:
         row_for(app, item_id).on_click(None)
         before = page.updates
         stage_lines(app)[index].on_click(None)              # click that line
+        if index == 2:                                       # (2026-12-19) Constrained asks why
+            pick_reason(page)
         return app, page, before
 
     def jump_forward():
@@ -1050,7 +1143,7 @@ try:
         app, page, before = jumped("2", 2)
         bar = page.dialogs[-1]
         return type(bar).__name__, bar.content.value, bar.action
-    check("says what happened, with Undo", undo_offered, ("SnackBar", "2 - CFS-ROOF: Constrained", "Undo"))
+    check("says what happened, with Undo", undo_offered, ("SnackBar", "2 - CFS-ROOF: Constrained (No power)", "Undo"))
 
     def undone():
         app, page, before = jumped("CAM-1", 3)
@@ -1063,6 +1156,7 @@ try:
         open_item(app, "RDR-2")
         app.next_stage(None)                                 # now at stage 1 (In progress)
         stage_lines(app)[2].on_click(None)                   # jump to 2 (Constrained)
+        pick_reason(page)
         page.dialogs[-1].on_action(None)                     # Undo
         return app.selected.stage
     check("Undo goes back to the stage it was AT (1), not to the start", undo_from_middle, 1)
@@ -1295,7 +1389,7 @@ try:
         app.project.doors["2"].add_device(Device("REX-2", "REX"))
         return app.item_tile(app.project.doors["2"]).subtitle.value, app.item_tile(app.project.doors["1"]).subtitle.value
     check("row subtitle counts devices (and skips blanks)", device_count_subtitle,
-          ("Door · Roof · 2 devices", "Door · Hall"))
+          ("Door · Roof · 2 devices", "Door · Hall · ⚠ no devices"))   # (2026-12-19) flagged
 
     print("\n--- a door's stage follows its devices (added by Claude, 2026-12-13) ---")
 
@@ -1313,6 +1407,7 @@ try:
         app, page = items_page()
         open_item(app, "RDR-2")
         app.constrained_button.on_click(None)
+        pick_reason(page)
         row = row_for(app, "2")
         after = (storage.load_project("SITE", TEMP).doors["2"].stage_name(), row.trailing.value, row.leading.color)
         page.dialogs[-1].on_action(None)                       # Undo

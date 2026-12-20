@@ -43,14 +43,15 @@ CONFIDENTIAL: exports of real jobs go in data/exports/, which git ignores. Don't
 """
 
 import csv
-from datetime import timedelta   # step 9d uses it
+from datetime import date, timedelta   # step 9d uses timedelta; the weekly report, date
 
 from openpyxl import Workbook                       # the Excel report (2026-12-19)
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from rich.table import Table
 
-from proxgress.models import Camera, Device, Door, today
+from proxgress import models    # models.today(): through the module, so the checks can fake it
+from proxgress.models import CONSTRAINT_REASONS, Camera, Device, Door, reason_group
 from proxgress.theme import CHARCOAL, IN_PROGRESS, INK, STAGE_COLORS
 from proxgress.storage import DATA_DIR
 from proxgress.ui import item_kind
@@ -117,6 +118,37 @@ def kind_progress(items):
 
 
 # ---------- step 9: dates (completed this week) ----------
+
+def own_constraint(item):
+    """(2026-12-19) True if item is Constrained in its OWN right. A door that is only
+    Constrained because one of its devices is doesn't count again: the device is counted."""
+    if not item.is_constrained():
+        return False
+    if isinstance(item, Door) and not item.constraint:
+        return not any(device.is_constrained() for device in item.devices)
+    return True
+
+
+def constraint_counts(items):
+    """(2026-12-19, Claude, at Joseph's request) How many items are blocked by each reason,
+    most first: [("No power", 12), ("Waiting on another trade", 5), ...]. Reasons with
+    nothing blocked are left out. Ties keep the order of CONSTRAINT_REASONS.
+    reason_group (models.py) puts "Waiting on another trade: drywall" with its reason."""
+    counts = {}
+    for item in items:
+        if own_constraint(item):
+            group = reason_group(item.constraint)
+            counts[group] = counts.get(group, 0) + 1
+    order = CONSTRAINT_REASONS + ["No reason given"]
+    # sorted by (-count, place in the list): the minus makes bigger counts come first
+    return sorted(counts.items(), key=lambda pair: (-pair[1], order.index(pair[0])))
+
+
+def empty_doors(items):
+    """(2026-12-19) Doors with no devices (all moved or deleted, or never had any). Their
+    stage can't follow devices any more, so the app points them out."""
+    return [door for door in items_of_kind(items, "Door") if not door.devices]
+
 
 def week_start(day):
     """STEP 9d. The Monday of day's week (a week runs Monday to Sunday).
@@ -262,6 +294,8 @@ def stages_table(items, kind):
 # A CSV file is plain text: it can't hold colours. So Export now writes an Excel file
 # (.xlsx) with the openpyxl package. Excel, LibreOffice and Google Sheets all open it.
 #
+#     All items every door with its stage, its devices (and theirs) under it, then loose
+#               devices, then cameras. The file opens on this tab. (Added at Joseph's request.)
 #     Summary   the project, the date, progress per type, and how many of each stage
 #     Doors     Door | Reader label | Location | Devices | Stage | Completed on | Notes
 #     Devices   Door | Device | Type | Label | Location | Stage | Completed on | Notes
@@ -293,6 +327,17 @@ def report_device_id(device):
     return device.item_id.split("/")[-1]
 
 
+def report_blocked_by(item):
+    """Why it's Constrained, for the report: blocked_by(), but a door that follows its device
+    names the device without its panel board, like report_device_id:
+        "LNL-1100-1/017: No power" -> "017: No power"      "No access" -> "No access" """
+    text = item.blocked_by()
+    if isinstance(item, Door) and not item.constraint and ": " in text:
+        device_id, reason = text.split(": ", 1)
+        return f"{device_id.split('/')[-1]}: {reason}"
+    return text
+
+
 def stage_fill(stage):
     """The background for a Stage cell: the same colour the app uses for that stage."""
     return PatternFill("solid", fgColor=STAGE_COLORS[stage].lstrip("#"))
@@ -310,27 +355,31 @@ def date_text(item):
 
 def door_rows(items):
     return [[door.item_id, door.reader_label(), door.location, len(door.devices),
-             door.stage_name(), date_text(door), " | ".join(door.notes)]
+             door.stage_name(), report_blocked_by(door), date_text(door), " | ".join(door.notes)]
             for door in items_of_kind(items, "Door")]
 
 
 def device_rows(items):
     return [[device.door_number, report_device_id(device), device.device_type, device.label,
-             device.location, device.stage_name(), date_text(device), " | ".join(device.notes)]
+             device.location, device.stage_name(), report_blocked_by(device), date_text(device),
+             " | ".join(device.notes)]
             for device in items_of_kind(items, "Device")]
 
 
 def camera_rows(items):
     return [[camera.name, camera.camera_type, camera.location, camera.switch, camera.mount_height,
-             camera.stage_name(), date_text(camera), " | ".join(camera.notes)]
+             camera.stage_name(), report_blocked_by(camera), date_text(camera), " | ".join(camera.notes)]
             for camera in items_of_kind(items, "Camera")]
 
 
+# (2026-12-19) "Constrained by" after Stage: why it's blocked (blank when it isn't).
 SHEETS = [  # (tab name, header, function that makes the rows)
-    ("Doors", ["Door", "Reader label", "Location", "Devices", "Stage", "Completed on", "Notes"], door_rows),
-    ("Devices", ["Door", "Device", "Type", "Label", "Location", "Stage", "Completed on", "Notes"], device_rows),
-    ("Cameras", ["Camera", "Code", "Location", "Switch", "Mount height", "Stage", "Completed on", "Notes"],
-     camera_rows),
+    ("Doors", ["Door", "Reader label", "Location", "Devices", "Stage", "Constrained by", "Completed on",
+               "Notes"], door_rows),
+    ("Devices", ["Door", "Device", "Type", "Label", "Location", "Stage", "Constrained by", "Completed on",
+                 "Notes"], device_rows),
+    ("Cameras", ["Camera", "Code", "Location", "Switch", "Mount height", "Stage", "Constrained by",
+                 "Completed on", "Notes"], camera_rows),
 ]
 
 
@@ -382,7 +431,7 @@ def fill_item_sheet(ws, header, rows):
 def fill_summary(ws, items, title):
     ws.append([title])
     ws["A1"].font = Font(bold=True, size=16)
-    ws.append([f"Progress report, {today():%a %d %b %Y}"])
+    ws.append([f"Progress report, {models.today():%a %d %b %Y}"])
     ws["A2"].font = Font(italic=True, color=CHARCOAL.lstrip("#"))
     ws.append([])
 
@@ -406,19 +455,251 @@ def fill_summary(ws, items, title):
         for col in range(1, len(kinds) + 2):
             ws.cell(row, col).border = BOX
         ws.cell(row, 1).fill, ws.cell(row, 1).font = stage_fill(stage), stage_font(stage)
-    for letter, width in zip("ABCD", [18, 12, 12, 12]):
+
+    # (2026-12-19) Why things are constrained, most first, and doors with no devices.
+    reasons = constraint_counts(items)
+    if reasons:
+        ws.append([])
+        ws.append(["Constrained by", "Items"])
+        style_header(ws, ws.max_row, 2)
+        for reason, count in reasons:
+            ws.append([reason, count])
+            for col in (1, 2):
+                ws.cell(ws.max_row, col).border = BOX
+            ws.cell(ws.max_row, 1).fill = stage_fill("Constrained")
+            ws.cell(ws.max_row, 1).font = stage_font("Constrained")
+    empty = empty_doors(items)
+    if empty:
+        ws.append([])
+        ws.append([f"Doors with no devices ({len(empty)}): their stage can't follow devices"])
+        ws.cell(ws.max_row, 1).font = Font(bold=True)
+        ws.append([", ".join(door.item_id for door in empty)])
+        ws.cell(ws.max_row, 1).alignment = Alignment(wrap_text=False)
+    for letter, width in zip("ABCD", [28, 12, 12, 12]):
         ws.column_dimensions[letter].width = width
+
+
+ALL_HEADER = ["Item", "Type", "Location", "Stage", "Constrained by", "Completed on", "Notes"]
+SECTION_FILL = PatternFill("solid", fgColor=CHARCOAL.lstrip("#"))   # "Doors and their devices"
+DOOR_FILL = PatternFill("solid", fgColor="E4E6EA")                  # a door's row, a bit darker
+
+
+def all_rows(items):
+    """(2026-12-19, Claude, at Joseph's request: "I still want to see doors and their stage,
+    devices and their stages, cameras and their stages") The rows of the All items tab, in
+    the order you'd walk the job. Each row is (what kind of row, [values]):
+
+        ("section", ["Doors and their devices"])
+        ("door",    ["101 - CFS31X-101", "Door, 3 devices", "Room 101", "In progress", "", "", ""])
+        ("device",  ["    RDR-101", "CARD READER", "Room 101", "Complete", "", "2026-12-19", ""])
+        ...
+        ("section", ["Loose devices"]),   then ("device", ...) rows
+        ("section", ["Cameras"]),         then ("camera", ...) rows
+
+    The kind says how fill_all_sheet styles the row. A section only appears if it has items.
+    """
+    def values(item, name, kind_text):
+        return [name, kind_text, item.location, item.stage_name(), report_blocked_by(item), date_text(item),
+                " | ".join(item.notes)]
+
+    rows = []
+    doors = items_of_kind(items, "Door")
+    if doors:
+        rows.append(("section", ["Doors and their devices"]))
+        for door in doors:
+            count = len(door.devices)
+            rows.append(("door", values(door, door.name, f"Door, {count} device{'s' if count != 1 else ''}")))
+            for device in door.devices:
+                # 4 spaces in front: the device sits under its door. (Excel's own indent
+                # setting is ignored by LibreOffice, spaces work everywhere.)
+                rows.append(("device", values(device, "    " + report_device_id(device), device.device_type)))
+    loose = [device for device in items_of_kind(items, "Device") if device.door is None]
+    if loose:
+        rows.append(("section", ["Loose devices"]))
+        rows += [("device", values(device, report_device_id(device), device.device_type)) for device in loose]
+    cameras = items_of_kind(items, "Camera")
+    if cameras:
+        rows.append(("section", ["Cameras"]))
+        rows += [("camera", values(camera, camera.name, "Camera")) for camera in cameras]
+    return rows
+
+
+def fill_all_sheet(ws, rows):
+    """The All items tab: section rows in charcoal, door rows bold on light grey, a door's
+    devices under it, and every Stage cell in its stage colour."""
+    ws.append(ALL_HEADER)
+    style_header(ws, 1, len(ALL_HEADER))
+    columns = len(ALL_HEADER)
+    stage_col = ALL_HEADER.index("Stage") + 1
+    for number, (kind, values) in enumerate(rows, start=2):
+        ws.append(values)
+        if kind == "section":
+            ws.merge_cells(start_row=number, start_column=1, end_row=number, end_column=columns)
+            cell = ws.cell(number, 1)
+            cell.fill, cell.font = SECTION_FILL, Font(bold=True, color="FFFFFF", size=12)
+            continue                                   # a section row has no stage
+        for col in range(1, columns + 1):
+            cell = ws.cell(number, col)
+            cell.border = BOX
+            cell.alignment = Alignment(vertical="top", wrap_text=(col == columns))
+            if kind == "door":
+                cell.fill, cell.font = DOOR_FILL, Font(bold=True)
+        stage = ws.cell(number, stage_col)
+        stage.fill, stage.font = stage_fill(stage.value), stage_font(stage.value)
+        stage.alignment = Alignment(horizontal="center", vertical="top")
+    fit_columns(ws)
+    ws.column_dimensions[get_column_letter(stage_col)].width = 15
+    ws.freeze_panes = "A2"
+    set_printing(ws)
 
 
 def export_xlsx(items, path, title="ProXgress"):
     """Write the Excel report (see THE EXCEL REPORT above) to path. Return how many items.
-    A tab is only made for a kind the project has (a cameras-only job gets no Doors tab)."""
+    A tab is only made for a kind the project has (a cameras-only job gets no Doors tab).
+    The file opens on All items (every door with its devices, then cameras, with stages)."""
     wb = Workbook()
-    fill_summary(wb.active, items, title)
-    wb.active.title = "Summary"
+    fill_all_sheet(wb.active, all_rows(items))
+    wb.active.title = "All items"
+    fill_summary(wb.create_sheet("Summary"), items, title)
     for name, header, make_rows in SHEETS:
         rows = make_rows(items)
         if rows:
             fill_item_sheet(wb.create_sheet(name), header, rows)
     wb.save(path)
     return len(items)
+
+
+# ---------------------------------------------------------------------------------------
+# THE WEEKLY REPORT (2026-12-19, Claude, at Joseph's request)
+#
+# One tab, "This week", for the GC or PM: what changed since Monday.
+#     Completed this week (12)        every item completed Monday..today, with the date
+#     Newly constrained this week (3) items Constrained now, that went Constrained this week
+#     Still open                      how many of each kind are Not started / In progress /
+#                                     Constrained, and progress so far
+# The week is Monday to `day` (today), the same as the dashboard's "Completed this week".
+# ---------------------------------------------------------------------------------------
+
+def report_name(item):
+    """How an item is named in the reports: a door by its name, a device by its ID without
+    the panel board (indented under nothing here, so no spaces), a camera by its name."""
+    return report_device_id(item) if isinstance(item, Device) else item.name
+
+
+def report_type(item):
+    """Door / the device's type / Camera."""
+    return item.device_type if isinstance(item, Device) else item_kind(item)
+
+
+def constrained_since(item):
+    """The date item last went Constrained (from its history), or None if it isn't
+    Constrained or the change has no date (before step 9)."""
+    if not item.is_constrained() or not item.history or item.history[-1][1] != "Constrained":
+        return None
+    return date.fromisoformat(item.history[-1][0])
+
+
+def newly_constrained(items, start, end):
+    """Items Constrained now that went Constrained between start and end (both included).
+    A door that only follows its device isn't listed: the device is (see own_constraint)."""
+    return [item for item in items if own_constraint(item)
+            and constrained_since(item) is not None and start <= constrained_since(item) <= end]
+
+
+def section(ws, title, columns):
+    """A charcoal title row across the table, like the All items sections."""
+    ws.append([title])
+    row = ws.max_row
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=columns)
+    ws.cell(row, 1).fill, ws.cell(row, 1).font = SECTION_FILL, Font(bold=True, color="FFFFFF", size=12)
+
+
+def table_rows(ws, header, rows, stage_col=None):
+    """A header row, then the rows, boxed; the Stage column (1-based) in stage colours."""
+    ws.append(header)
+    style_header(ws, ws.max_row, len(header))
+    for values in rows:
+        ws.append(values)
+        row = ws.max_row
+        for col in range(1, len(header) + 1):
+            ws.cell(row, col).border = BOX
+            ws.cell(row, col).alignment = Alignment(vertical="top")
+        if stage_col:
+            cell = ws.cell(row, stage_col)
+            cell.fill, cell.font = stage_fill(cell.value), stage_font(cell.value)
+            cell.alignment = Alignment(horizontal="center", vertical="top")
+
+
+def weekly_rows(items, day):
+    """What the weekly report shows, as plain lists (the checks read these):
+        {"start": monday, "completed": [[name, type, door, date], ...],
+         "constrained": [[name, type, door, reason, since], ...],
+         "open": [[kind + "s", not started, in progress, constrained, done, total, percent], ...]}"""
+    start = week_start(day)
+    door_of = lambda item: item.door_number if isinstance(item, Device) else ""
+    completed = sorted(completed_between(items, start, day), key=lambda item: item.completed_on())
+    still_open = []
+    for kind, done, total, percent in kind_progress(items):
+        counts = stage_counts(items_of_kind(items, kind), KINDS[kind].STAGES)
+        still_open.append([kind + "s", counts["Not started"], counts["In progress"], counts["Constrained"],
+                           done, total, percent / 100])
+    return {
+        "start": start,
+        "completed": [[report_name(item), report_type(item), door_of(item), item.completed_on().isoformat()]
+                      for item in completed],
+        "constrained": [[report_name(item), report_type(item), door_of(item), report_blocked_by(item) or
+                         "no reason given", constrained_since(item).isoformat()]
+                        for item in newly_constrained(items, start, day)],
+        "open": still_open,
+    }
+
+
+def export_weekly_xlsx(items, path, title="ProXgress", day=None):
+    """Write the weekly report (see THE WEEKLY REPORT above) to path. Return how many items
+    were completed this week. day: the last day of the week to report (today by default)."""
+    day = day or models.today()
+    data = weekly_rows(items, day)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "This week"
+    ws.append([title])
+    ws["A1"].font = Font(bold=True, size=16)
+    ws.append([f"Weekly report: {data['start']:%a %d %b} to {day:%a %d %b %Y}"])
+    ws["A2"].font = Font(italic=True, color=CHARCOAL.lstrip("#"))
+    columns = 7
+    ws.append([])
+
+    section(ws, f"Completed this week ({len(data['completed'])})", columns)
+    if data["completed"]:
+        table_rows(ws, ["Item", "Type", "Door", "Completed on"], data["completed"])
+    else:
+        ws.append(["Nothing completed yet this week."])
+    ws.append([])
+
+    section(ws, f"Newly constrained this week ({len(data['constrained'])})", columns)
+    if data["constrained"]:
+        table_rows(ws, ["Item", "Type", "Door", "Constrained by", "Since"], data["constrained"])
+    else:
+        ws.append(["Nothing new is constrained this week."])
+    ws.append([])
+
+    section(ws, "Still open", columns)
+    table_rows(ws, ["Type", "Not started", "In progress", "Constrained", "Complete", "Total", "Percent"],
+               data["open"])
+    for row in ws.iter_rows(min_row=ws.max_row - len(data["open"]) + 1, min_col=7, max_col=7):
+        row[0].number_format = "0%"
+    header_row = ws.max_row - len(data["open"])            # colour the three stage headers
+    for col, stage in ((2, "Not started"), (3, "In progress"), (4, "Constrained"), (5, "Complete")):
+        ws.cell(header_row, col).fill, ws.cell(header_row, col).font = stage_fill(stage), stage_font(stage)
+    reasons = constraint_counts(items)
+    if reasons:
+        ws.append([])
+        section(ws, "All constrained items, by reason", columns)
+        table_rows(ws, ["Constrained by", "Items"], [list(pair) for pair in reasons])
+
+    for letter, width in zip("ABCDEFG", [30, 22, 12, 34, 12, 10, 10]):
+        ws.column_dimensions[letter].width = width
+    set_printing(ws)
+    ws.print_title_rows = None                              # no repeating header: it has sections
+    wb.save(path)
+    return len(data["completed"])

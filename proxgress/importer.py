@@ -71,6 +71,19 @@ CHECKING ROWS (added by Claude, 2026-12-19, at Joseph's request)
       be a typo on the drawing, or a genuine other building: a person should look.
     row_problem() and building_code() do the checking; long lists show the first 10.
 
+RE-IMPORTING A REVISED DRAWING (added by Claude, 2026-12-19, at Joseph's request)
+    When the riser schedule is revised, importing it again shows what changed BEFORE
+    anything is applied (both apps import into a copy first, as a preview):
+    - "Changed on the drawing": a device's type or label, or a camera's type, switch or
+      mount height, that's different on the new drawing. Listed always; applied only when
+      import_rows is called with update_changed=True (the preview asks).
+    - "Not on this drawing": items in the project that the drawing doesn't have. Only
+      listed, never deleted (the pages read may not be the whole set). The standard
+      door contacts / locks / REXes are left out of this list (they're never on it).
+    - "Deleted before, not added back": items you deleted (or renamed away) in the app.
+      Project.removed remembers them, so a re-import no longer brings them back. That
+      includes the standard devices: a REX you deleted stays deleted.
+
 WHAT GETS SKIPPED (and reported, never silently lost)
     - rows already in the project (duplicates): so importing the same PDF twice is safe
     - devices with no door ("N/A"): power fail, tamper switches, duress buttons...
@@ -264,7 +277,7 @@ def device_item_id(fields):
     return f"{fields['board']}/{fields['device_id']}"         # -> "LNL-1100-1/004"
 
 
-def import_rows(project, rows):
+def import_rows(project, rows, update_changed=False):
     """Add the rows' doors, devices and cameras to the project. Return a report dict:
 
         {"doors_added": 0, "devices_added": 0, "cameras_added": 0,
@@ -294,7 +307,11 @@ def import_rows(project, rows):
               "duplicates": [], "not_on_a_door": [], "ignored": 0, "labels_added": 0,
               "standard_added": 0,
               "skipped_rows": [],       # (2026-12-19) rows missing what's needed, and why
-              "other_building": []}     # (2026-12-19) imported, but with an unusual building code
+              "other_building": [],     # (2026-12-19) imported, but with an unusual building code
+              "changed": [],            # (2026-12-19) "AC-017: type CARD READER -> IRIS READER"
+              "changes_applied": update_changed,
+              "not_on_drawing": [],     # (2026-12-19) in the project, not on this drawing
+              "previously_deleted": []}  # (2026-12-19) deleted in the app: not added back
 
     # (2026-12-19, Claude) The building code most data rows have. Counter counts how many
     # times each value appears; most_common(1) gives [(value, count)] for the top one.
@@ -307,6 +324,17 @@ def import_rows(project, rows):
     # Devices already in the project, by ID: a re-import can fill in their missing labels.
     # A DICT comprehension: like a list comprehension, but key: value pairs -> {"AC-017": <Device>, ...}
     devices_before = {item.item_id: item for item in project.all_items() if isinstance(item, Device)}
+    items_before = project.all_items()            # (2026-12-19) for "Not on this drawing"
+    on_drawing = {"door": set(), "device": set(), "camera": set()}   # every ID the rows name
+
+    def compare(item, field, label, new):
+        """(2026-12-19) A field that's different on the drawing: list it, and change it if
+        update_changed. A blank on the drawing never wipes what the app has."""
+        old = getattr(item, field)
+        if new and old != new:
+            report["changed"].append(f"{item.name}: {label} {old or '(blank)'} -> {new}")
+            if update_changed:
+                setattr(item, field, new)
 
     for row in rows:                              # one row = one device or camera
         fields = parse_row(row)                   # the cells we need, as a dict (or None)
@@ -327,8 +355,18 @@ def import_rows(project, rows):
         # ---- cameras ----
         if fields["system"] == "VIDEO":
             camera_id = fields["camera_id"]
+            on_drawing["camera"].add(camera_id)
+            if project.was_removed("camera", camera_id):  # (2026-12-19) deleted in the app
+                report["previously_deleted"].append(f"camera {camera_id}")
+                continue
             if camera_id in seen:                 # already on the guest list?
                 report["duplicates"].append(camera_id)
+                # (2026-12-19) Already in the project: has the drawing changed it?
+                camera = project.cameras.get(camera_id)
+                if camera is not None:
+                    compare(camera, "camera_type", "type", fields["camera_type"])
+                    compare(camera, "switch", "switch", fields["switch"])
+                    compare(camera, "mount_height", "mount height", fields["mount_height"])
                 continue                          # don't add it twice
             project.add_camera(Camera(camera_id, fields["camera_type"],
                                       switch=fields["switch"], mount_height=fields["mount_height"]))
@@ -339,6 +377,13 @@ def import_rows(project, rows):
         # ---- devices (ACCESS CONTROL or ALARM); only rows that aren't VIDEO get here ----
         item_id = device_item_id(fields)          # e.g. "AC-017" or "LNL-1100-1/004"
         label = device_label(fields)              # e.g. "CFS31X-152" ("" if none)
+        on_drawing["device"].add(item_id)
+        if fields["door"] not in ("N/A", ""):
+            on_drawing["door"].add(fields["door"])
+        # (2026-12-19) Deleted in the app (the device, or its whole door): don't bring it back.
+        if project.was_removed("device", item_id) or project.was_removed("door", fields["door"]):
+            report["previously_deleted"].append(f"device {item_id} ({fields['device_type']})")
+            continue
         if item_id in seen:                       # already imported (or a repeated row)
             report["duplicates"].append(item_id)
             # A duplicate isn't always useless: if the device was imported before labels
@@ -348,6 +393,9 @@ def import_rows(project, rows):
             if earlier is not None and label and not earlier.label:
                 earlier.label = label             # imported before labels existed: fill it in
                 report["labels_added"] += 1
+            elif earlier is not None:             # (2026-12-19) has the drawing changed it?
+                compare(earlier, "device_type", "type", fields["device_type"])
+                compare(earlier, "label", "label", label)
             continue
         door_number = fields["door"]
         if door_number in ("N/A", ""):            # no door: no home for it yet (a door device's
@@ -375,12 +423,30 @@ def import_rows(project, rows):
             item_id = f"{door.item_id}-{ending}"          # e.g. "131.2-REX"
             if item_id in seen:                           # (an ID that's somehow taken)
                 continue
+            if project.was_removed("device", item_id):    # (2026-12-19) you deleted it: stays deleted
+                continue
             door.add_device(Device(item_id, device_type))
             seen.add(item_id)
             report["devices_added"] += 1
             report["standard_added"] += 1
         door.sync_with_devices()          # (2026-12-13) new devices can change the door's stage
+
+    # (2026-12-19) What the project has that this drawing doesn't (only listed, never deleted).
+    # A drawing with no rows of a kind says nothing about that kind (e.g. only the camera
+    # pages were read): those items aren't listed. Standard devices are never on a drawing.
+    for item in items_before:
+        kind = {"Door": "door", "Device": "device", "Camera": "camera"}[type(item).__name__]
+        if not on_drawing[kind] or item.item_id in on_drawing[kind] or is_standard_device(item):
+            continue
+        report["not_on_drawing"].append(f"{type(item).__name__.lower()} {item.name}")
     return report                                 # after ALL rows: hand back the scoreboard
+
+
+def is_standard_device(item):
+    """(2026-12-19) True for a door contact / lock / REX the importer added itself: its ID is
+    the door number plus -DC, -LOCK or -REX (see STANDARD DOOR DEVICES)."""
+    return (isinstance(item, Device) and item.door is not None
+            and item.item_id in {f"{item.door.item_id}-{end}" for end in ("DC", "LOCK", "REX")})
 
 
 def read_pdf_rows(path, pages=None):
@@ -483,7 +549,12 @@ def format_report(report):
         lines.append(f"  {entry}")                # indented so it sits under its heading
     # (2026-12-19, Claude) The row checks. .get: reports made before this have no such keys.
     for key, heading in (("skipped_rows", "Rows skipped (missing information)"),
-                         ("other_building", "Different building code (imported, check these)")):
+                         ("other_building", "Different building code (imported, check these)"),
+                         # (2026-12-19) re-importing a revised drawing
+                         ("changed", "Changed on the drawing" + (" (updated)" if report.get("changes_applied")
+                                                                 else " (not changed in the app yet)")),
+                         ("not_on_drawing", "Not on this drawing (left as they are: check these)"),
+                         ("previously_deleted", "Deleted before, not added back")):
         entries = report.get(key, [])
         if entries:
             lines.append(f"{heading}: {len(entries)}")
