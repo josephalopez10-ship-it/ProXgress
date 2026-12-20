@@ -139,7 +139,8 @@ check("step 6: a repeated loose row is a duplicate", loose_repeat,
       (1, ["LNL-1100-1/050"], ["LNL-1100-1/050"]))
 check("empty list -> empty report", lambda: imported(rows=[])[1],
       {"doors_added": 0, "devices_added": 0, "cameras_added": 0, "duplicates": [],
-       "not_on_a_door": [], "ignored": 0, "labels_added": 0, "standard_added": 0})
+       "not_on_a_door": [], "ignored": 0, "labels_added": 0, "standard_added": 0,
+       "skipped_rows": [], "other_building": []})          # (2026-12-19) the row checks
 
 print("\n--- reader labels (DOOR TYPE + DEVICE ID; added 2026-12-13) ---")
 check("an access control device gets door type + ID as its label",
@@ -297,3 +298,41 @@ check("report lines", lambda: importer.format_report(imported()[1]),
 check("nothing skipped -> no extra lines", lambda: importer.format_report(imported(rows=[CAM_DOME])[1]),
       ["Doors added: 0", "Devices added: 0", "Cameras added: 1", "Duplicates skipped: 0",
        "Added without a door: 0"])
+
+print("\n--- checking rows (2026-12-19, written by Claude) ---")
+NO_ID = ac_row("D7", "CARD READER", "")                     # no device ID
+NO_TYPE = ac_row("D7", "", "070")                           # no device type
+NO_BOARD = ["ALARM", "TST1", "MDF", "MDF.E1", "IDF2", "", "D7", "DOOR CONTACT", "X", "071",
+            "C", "Z-9", "4", "", ""]                         # alarm point with no board
+NO_CAMERA_ID = ["VIDEO", "TST1", "NVR1", "1", "IDF2", "SW-1", "DOME", "", "J", "Z-9", "7", "9'", "", ""]
+OTHER_BLDG = ["ACCESS CONTROL", "TSX9", "MDF", "MDF.E1", "IDF2", "D8", "CARD READER", "X1", "080",
+              "2C", "Z-9", "1", "", ""]                      # most rows say TST1
+
+
+def checked(*extra):
+    project, report = imported(rows=ALL_ROWS + list(extra))
+    return project, report
+
+check("row_problem: a good row -> \"\"", lambda: importer.row_problem(importer.parse_row(AC_READER)), "")
+check("row_problem: each kind of missing information",
+      lambda: [importer.row_problem(importer.parse_row(r)) for r in (NO_ID, NO_TYPE, NO_BOARD, NO_CAMERA_ID)],
+      ["no device ID", "no device type", "no panel board", "no camera ID"])
+check("rows missing information are skipped, not half-imported (no \"AC-\" device)",
+      lambda: (lambda p, r: (len(r["skipped_rows"]), "AC-" in {i.item_id for i in p.all_items()},
+                             "D7" in p.doors))(*checked(NO_ID, NO_TYPE, NO_BOARD, NO_CAMERA_ID)),
+      (4, False, False))
+check("skipped rows say what they were and why",
+      lambda: checked(NO_TYPE)[1]["skipped_rows"], ["ACCESS CONTROL, door D7, 070: no device type"])
+check("an unusual building code: imported, but listed",
+      lambda: (lambda p, r: ("AC-080" in {i.item_id for i in p.all_items()}, r["other_building"]))(*checked(OTHER_BLDG)),
+      (True, ["ACCESS CONTROL, door D8, CARD READER, 080 (building TSX9, most rows say TST1)"]))
+check("the usual rows aren't listed", lambda: checked()[1]["other_building"], [])
+check("format_report shows both lists under headings",
+      lambda: [l for l in importer.format_report(checked(NO_ID, OTHER_BLDG)[1]) if not l.startswith(("Doors", "Devices",
+               "Cameras", "Duplicates", "Added", "  AC-019", "  LNL", "  of those"))],
+      ["Rows skipped (missing information): 1", "  ACCESS CONTROL, door D7, CARD READER: no device ID",
+       "Different building code (imported, check these): 1",
+       "  ACCESS CONTROL, door D8, CARD READER, 080 (building TSX9, most rows say TST1)"])
+check("a long list shows 10, then how many more",
+      lambda: importer.format_report(imported(rows=[ac_row(f"D{n}", "", f"{n:03}") for n in range(13)])[1])[-2:],
+      ["  ACCESS CONTROL, door D9, 009: no device type", "  ... and 3 more"])

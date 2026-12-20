@@ -18,7 +18,7 @@ YOUR PART (step 3a): new_project, open_project, remove_project.
 
 from rich.console import Console
 from rich.theme import Theme
-from proxgress import backup, importer, reports, storage, ui
+from proxgress import backup, importer, models, reports, storage, ui
 from proxgress.models import Camera, Device, Door, Project
 
 console = Console(theme=Theme({"repr.number": "bold bright_red"}))    # rich's print: console.print("[bold]text[/bold]") understands colour tags
@@ -143,16 +143,15 @@ def add_door(project):
     - Guard: empty door number -> print a message, return False.
     - project.add_door raises ValueError if the number is taken: catch it, print e, return False.
 
-    STEP 7: after "Location: ", ask "CAD ID (optional): " and pass it to Door(...).
+    (Step 7 added a "CAD ID (optional)" question; removed 2026-12-19 with CAD IDs.)
     """
     number = input("Door number: ").strip()
     location = input("Location: ").strip()
-    cad_id = input("CAD ID (optional):").strip()
     if not number:
         console.print("[red]Door number can't be empty[/red]")
         return False
     try:
-        project.add_door(Door(number, location, cad_id)) # create a door and add it to the project in 1 line
+        project.add_door(Door(number, location))   # create a door and add it to the project in 1 line
     except ValueError as e:
         console.print(f"[red]{e}[/red]")
         return False
@@ -214,8 +213,18 @@ def add_device(project):
             console.print(f"[red]{e}[/red]")
             return False
         return True
-    project.doors[number].add_device(device)         # with a door: same as before
-    project.doors[number].sync_with_devices()        # (2026-12-13, Claude) a new device can change the door's stage
+    # (2026-12-19, Claude) add_door_device checks the ID against EVERY device in the project
+    # (before, a device on another door could share it) and syncs the door's stage.
+    try:
+        project.add_door_device(number, device)
+    except ValueError as e:
+        console.print(f"[red]{e}[/red]")
+        return False
+    # (2026-12-19, Claude) A reader added by hand gets the door contact / lock / REX too,
+    # the same rule as the import (importer.add_standard_devices). Any other device: nothing.
+    extra = importer.add_standard_devices(project, project.doors[number]) if importer.is_reader(device) else []
+    if extra:
+        console.print("Also added: " + ", ".join(f"{d.item_id} ({d.device_type})" for d in extra))
     return True
 
 
@@ -354,6 +363,17 @@ def view_item(project):
         console.print("Notes:")
         for number, note in enumerate(item.notes, start=1):
             console.print(f" {number}. {note}")
+    # (2026-12-19, Claude, at Joseph's request) The dates from step 9: when it was completed,
+    # and its stage changes, newest first (the same list the GUI's panel shows).
+    done_on = item.completed_on()
+    if done_on is not None:
+        console.print(f"Completed on: {done_on.isoformat()}")
+    if item.history:
+        console.print("History:")
+        for day, stage in reversed(item.history[-5:]):     # the last 5, newest first
+            console.print(f"  {day}  {stage}")
+    else:
+        console.print("History: no dated stage changes yet")
     return False
 
 
@@ -368,9 +388,7 @@ def edit_item(project):
       location question at all (ask only the ID). Use isinstance to skip it.
       STEP 6: skip it only for a Device that's ON a door. A loose device (item.door is None)
       has its own location, so DO ask.
-    - STEP 7: for a DOOR only, ask a third question between the location and ID questions:
-          new_cad = input(f"CAD ID [{item.cad_id}]: ").strip()
-      If it isn't empty and differs from item.cad_id: change item.cad_id, changed = True.
+    - (Step 7 asked doors a CAD ID question here; removed 2026-12-19 with CAD IDs.)
     - If new_location isn't empty: change item.location.
     - If new_id isn't empty and isn't the same as item.item_id, rename it (use isinstance):
           Door   -> project.rename_door(old, new)     (keeps project.doors in step)
@@ -380,6 +398,9 @@ def edit_item(project):
                     project.rename_device(old, new), like a camera.
       rename_door/rename_camera raise ValueError if the new ID is taken: catch, print e,
       return False.
+      (2026-12-19, Claude) Any device, loose or on a door, now goes through
+      project.rename_device, which checks the new ID against every device. And the rename
+      now happens BEFORE the location change, so a refused rename changes nothing.
     - Return True if anything changed, False if both answers were empty.
       Hint: start with  changed = False  and set it to True as you make each change.
     """
@@ -396,34 +417,28 @@ def edit_item(project):
     if not (isinstance(item, Device) and item.door is not None):
         new_location = input(f"Location [{item.location}]: ").strip()
 
-    new_cad = ""                                  # "" = no change, for every kind of item
-    if isinstance(item, Door):                    # only doors have a CAD ID
-        new_cad = input(f"CAD ID [{item.cad_id}]: ").strip()
-
     new_id = input(f"ID [{item.item_id}]: ").strip()
     changed = False
 
-    if new_location:
-        item.location = new_location
-        changed = True
-
-    if new_cad and new_cad != item.cad_id:
-        item.cad_id = new_cad
-        changed = True
-
+    # (2026-12-19, Claude) The rename comes FIRST: it's the only step that can be refused.
+    # Before, the location was changed first, so a refused rename (taken ID) returned
+    # False but left the new location on the item, to be saved by the next change.
+    # gui.py's edit_item_in_project does it in this order too.
     if new_id and new_id != item.item_id:
         try:
             if isinstance(item, Door):
                 project.rename_door(item.item_id, new_id)
             elif isinstance(item, Camera):
                 project.rename_camera(item.item_id, new_id)
-            elif item.door is None:
-                project.rename_device(item.item_id, new_id)
-            else:
-                item.item_id = new_id
+            else:                                  # (2026-12-19, Claude) any device, loose or on
+                project.rename_device(item.item_id, new_id)   # a door: rename_device checks them all
         except ValueError as e:
             console.print(f"[red]{e}[/red]")
             return False
+        changed = True
+
+    if new_location:
+        item.location = new_location
         changed = True
 
     return changed
@@ -494,6 +509,8 @@ def show_report(project):
     console.print(reports.progress_table(items))
     for kind, done, total, percent in reports.kind_progress(items):
         console.print(reports.stages_table(items, kind))
+    # (2026-12-19, Claude) Completions per week, from the step 9 dates.
+    console.print(reports.weekly_table(items, models.today()))
     return False
 
 
@@ -528,6 +545,64 @@ def export_report(project):
     console.print(f"[green] Exported {count} items to {path}[/green]")
     return False
 
+def move_device(project):
+    """(2026-12-19, Claude, at Joseph's request) Move a device to another door, or make it
+    loose (Enter for no door). Return True if it moved. Project.move_device does the work and
+    raises ValueError for anything wrong: print it and return False, like the other actions."""
+    device_id = input("Device ID: ").strip()
+    device = project.find_device(device_id)
+    if device is None:
+        console.print(f"[red]no device {device_id}[/red]")
+        return False
+    now = f"door {device.door.name}" if device.door is not None else "loose"
+    console.print(f"{device_id} ({device.device_type}) is {now}.")
+    number = input("Move to door number (Enter for no door): ").strip()
+    try:
+        project.move_device(device_id, number)
+    except ValueError as e:
+        console.print(f"[red]{e}[/red]")
+        return False
+    console.print(f"Moved {device_id} to " + (f"door {project.doors[number].name}." if number else "no door (loose)."))
+    return True
+
+
+def set_many_stages(project):
+    """(2026-12-19, Claude, at Joseph's request) Set the stage of many items at once.
+    Ask a search ("level 2", "dome", Enter for everything) and which kind (doors, devices,
+    cameras, or all), show how many match, ask the stage, and ask to confirm with yes.
+    models.set_stage_many does the work: a door takes its devices with it (except to
+    Constrained). Return True if anything was set."""
+    text = input("Search (Enter for everything): ").strip()
+    kinds = {"d": Door, "v": Device, "c": Camera}
+    kind = input("Only d) doors, v) devices, c) cameras (Enter for all): ").strip().lower()
+    if kind and kind not in kinds:
+        console.print("[red]pick d, v, c, or Enter for all[/red]")
+        return False
+    items = [item for item in project.search(text) if not kind or isinstance(item, kinds[kind])]
+    if not items:
+        console.print("Nothing matches.")
+        return False
+    console.print(f"{len(items)} items match, e.g. " + ", ".join(item.name for item in items[:5])
+                  + (" ..." if len(items) > 5 else ""))
+    for number, stage in enumerate(models.STAGES, start=1):
+        console.print(f" {number}) {stage}")
+    try:
+        choice = int(input("Stage number: "))
+    except ValueError:
+        console.print("[red]type a number[/red]")
+        return False
+    if choice < 1 or choice > len(models.STAGES):
+        console.print(f"[red]pick 1 to {len(models.STAGES)}[/red]")
+        return False
+    stage = models.STAGES[choice - 1]
+    if input(f"Set all {len(items)} to {stage}? Type yes to confirm: ").strip().lower() != "yes":
+        console.print("Cancelled.")
+        return False
+    models.set_stage_many(items, stage)
+    console.print(f"Set {len(items)} items to {stage}.")
+    return True
+
+
 # A dict of FUNCTIONS: the values are the functions themselves (no brackets, so not called yet).
 #     ACTIONS["2"]           -> the add_door function
 #     ACTIONS["2"](project)  -> calls add_door(project)
@@ -547,12 +622,15 @@ ACTIONS = {
     "12": import_pdf,
     "13": show_report,
     "14": export_report,
+    "15": move_device,             # (2026-12-19, Claude)
+    "16": set_many_stages,         # (2026-12-19, Claude)
 }
 
 
 MENU = ("[bright_red]1[/bright_red]) Show items  [bright_red]2[/bright_red]) Add door  [bright_red]3[/bright_red]) Add device  [bright_red]4[/bright_red]) Add camera  [bright_red]5[/bright_red]) Advance stage  [bright_red]6[/bright_red]) Set stage\n"
         "[bright_red]7[/bright_red]) Add note  [bright_red]8[/bright_red]) Search  [bright_red]9[/bright_red]) Delete item  [bright_red]10[/bright_red]) View item  [bright_red]11[/bright_red]) Edit item  [bright_red]12[/bright_red]) Import PDF\n"
-        "[bright_red]13[/bright_red]) Report  [bright_red]14[/bright_red]) Export CSV  b) Back")
+        "[bright_red]13[/bright_red]) Report  [bright_red]14[/bright_red]) Export CSV  [bright_red]15[/bright_red]) Move device\n"
+        "[bright_red]16[/bright_red]) Set stage for many  b) Back")
 
 
 def project_menu(project):

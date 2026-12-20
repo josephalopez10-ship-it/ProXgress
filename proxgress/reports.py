@@ -53,14 +53,14 @@ from proxgress.ui import item_kind
 
 KINDS = {"Door": Door, "Device": Device, "Camera": Camera}
 
-CSV_HEADER = ["ID", "CAD ID", "Type", "Camera code", "Location", "Door", "Stage", "Complete",
+CSV_HEADER = ["ID", "Type", "Camera code", "Location", "Door", "Stage", "Complete",
               "Completed on", "Notes"]
-# STEP 7: add "CAD ID" as the 2nd column (right after "ID"). Then item_row needs 8 values.
+# (Step 7 added a "CAD ID" column; removed 2026-12-19 with CAD IDs, at Joseph's request.)
 # (2026-12-13, Claude, at Joseph's request) "Camera code" after "Type": KBO, KBW... for a
-# camera, "" for anything else. Now 9 values.
+# camera, "" for anything else.
 # (2026-12-19, Claude, at Joseph's request) "Completed on" after "Complete": the date it was
 # completed, as 2026-12-19 (Excel and Google Sheets read that as a date), or "" if it isn't
-# complete or was completed before step 9 (no date was kept then). Now 10 values.
+# complete or was completed before step 9 (no date was kept then). 9 values in all.
 
 EXPORT_DIR = DATA_DIR / "exports"     # inside data/, so git never uploads an export
 
@@ -146,10 +146,38 @@ def completed_between(items, start, end):
     return [item for item in items if (d :=item.completed_on()) and start <= item.completed_on() <= end]
 
 
+def weekly_completions(items, day, weeks=8):
+    """(2026-12-19, Claude, at Joseph's request) How many items were completed in each of
+    the last `weeks` weeks, oldest first, ending with the week `day` is in:
+        [(date(2026, 10, 26), 0), ..., (date(2026, 12, 14), 12)]    (each week's Monday, count)
+    Built from week_start (9d) and completed_between (9e). The current week only counts up
+    to `day`. Items completed before step 9 have no date, so they're in no week."""
+    this_monday = week_start(day)
+    result = []
+    for back in range(weeks - 1, -1, -1):        # weeks-1, ..., 1, 0  (oldest week first)
+        monday = this_monday - timedelta(days=7 * back)
+        sunday = monday + timedelta(days=6)
+        result.append((monday, len(completed_between(items, monday, min(sunday, day)))))
+    return result
+
+
+def weekly_table(items, day, weeks=8):
+    """(2026-12-19, Claude) A rich Table "Completed per week" for the terminal's report:
+    one row per week, with a bar of # marks (scaled so the busiest week has 30)."""
+    rows = weekly_completions(items, day, weeks)
+    most = max(count for monday, count in rows) or 1     # "or 1": never divide by zero
+    table = Table(title="Completed per week")
+    for header in ["Week of", "Done", ""]:
+        table.add_column(header)
+    for monday, count in rows:
+        table.add_row(f"{monday.day} {monday:%b}", str(count), "#" * round(count / most * 30))
+    return table
+
+
 def item_row(item):
     """Return one row for the CSV file: a list of 7 strings, matching CSV_HEADER.
-    STEP 7: now 8. The 2nd value is the door's cad_id for a Door, "" for anything else
-            (same isinstance idea as the Door column).
+    (It has grown since: Camera code and Completed on were added, and the CAD ID column
+    taken out again. CSV_HEADER above is the current list: 9 values.)
 
         ID         item.item_id
         Type       item_kind(item)
@@ -170,15 +198,14 @@ def item_row(item):
     stage = item.stage_name()
     complete = "yes" if item.is_complete() else "no"
     notes = " | ".join(item.notes)
-    cad = item.cad_id if isinstance(item, Door) else ""
     # (2026-12-13) The camera's type code (KBO, KBW...). Doors and devices have no
-    # camera_type, so they get "" (the same isinstance idea as cad and door above).
+    # camera_type, so they get "" (the same isinstance idea as door above).
     code = item.camera_type if isinstance(item, Camera) else ""
     # (2026-12-19, Claude) completed_on() (step 9c) gives a date or None. A date becomes text
     # with isoformat(); None becomes "". Both cases in one line with "if ... else".
     done_on = item.completed_on()
     completed = done_on.isoformat() if done_on is not None else ""
-    row = [name, cad, type_kind, code, location, door, stage, complete, completed, notes]
+    row = [name, type_kind, code, location, door, stage, complete, completed, notes]
     return row
 
 

@@ -176,7 +176,7 @@ check("save and load keeps loose devices", round_trip,
 check("a file from before step 6 (no \"devices\") still loads",
       lambda: Project.from_dict({"name": "OLD", "doors": [], "cameras": []}).devices, {})
 check("export row: own location, no door", lambda: reports.item_row(make_project().devices["DB-01"]),
-      ["DB-01", "", "Device", "", "Security office", "", "Not started", "no", "", ""])
+      ["DB-01", "Device", "", "Security office", "", "Not started", "no", "", ""])
 
 print("\n--- 6b: add_device (main.py) ---")
 check("Enter for no door -> a loose device, True",
@@ -211,3 +211,124 @@ check("door device: still no location question", scenario(main.edit_item, ["CR-1
       lambda p, r, o: (r, ids(p.doors["D101"].devices))), (True, ["CR-109"]))
 check("view_item shows a loose device", scenario(main.view_item, ["DB-01"],
       lambda p, r, o: "Security office" in o), True)
+
+print("\n--- device IDs are unique across the whole project (2026-12-19, written by Claude) ---")
+
+
+def two_doors():
+    """make_project plus door D102 with its own reader CR-102."""
+    project = make_project()
+    door = Door("D102", "Server Room")
+    door.add_device(Device("CR-102", "Card reader"))
+    project.add_door(door)
+    return project
+
+
+check("device_ids: loose AND door devices", lambda: two_doors().device_ids(), {"DB-01", "CR-101", "CR-102"})
+check("find_device: on a door, loose, missing",
+      lambda: (lambda p: (p.find_device("CR-102").door.item_id, p.find_device("DB-01").location,
+                          p.find_device("NOPE")))(two_doors()),
+      ("D102", "Security office", None))
+check_raises("add_device: an ID used by a DOOR device is taken", lambda: two_doors().add_device(loose("CR-101")),
+             ValueError, "device CR-101 already exists")
+check_raises("add_door_device: an ID used on ANOTHER door is taken",
+             lambda: two_doors().add_door_device("D102", Device("CR-101", "Card reader")),
+             ValueError, "device CR-101 already exists")
+check_raises("add_door_device: a loose device's ID is taken",
+             lambda: two_doors().add_door_device("D102", Device("DB-01", "Duress")),
+             ValueError, "device DB-01 already exists")
+check_raises("add_door_device: no such door", lambda: two_doors().add_door_device("D999", Device("X", "Y")),
+             ValueError, "no door D999")
+
+
+def added_on_door():
+    project = two_doors()
+    contact = Device("DC-102", "Door contact")
+    project.add_door_device("D102", contact)
+    contact.set_stage("Constrained")                       # the door follows its devices
+    return ids(project.doors["D102"].devices), contact.door.item_id, project.doors["D102"].stage_name()
+check("add_door_device: adds, links, and the door follows it", added_on_door,
+      (["CR-102", "DC-102"], "D102", "Constrained"))
+
+
+def renamed_door_device():
+    project = two_doors()
+    project.rename_device("CR-102", "CR-109")
+    return ids(project.doors["D102"].devices), list(project.devices)
+check("rename_device works on a door device too (loose list unchanged)", renamed_door_device,
+      (["CR-109"], ["DB-01"]))
+check_raises("rename a door device onto another door's device ID -> ValueError",
+             lambda: two_doors().rename_device("CR-102", "CR-101"), ValueError, "device CR-101 already exists")
+check_raises("rename a loose device onto a door device's ID -> ValueError",
+             lambda: two_doors().rename_device("DB-01", "CR-102"), ValueError, "device CR-102 already exists")
+
+check("main.py add_device: a taken ID on a door -> message, False, nothing added",
+      scenario(main.add_device, ["D101", "DB-01", "Duress"],
+               lambda p, r, o: (r, "device DB-01 already exists" in o, ids(p.doors["D101"].devices))),
+      (False, True, ["CR-101"]))
+check("main.py edit_item: renaming a door device onto a taken ID -> message, False",
+      scenario(main.edit_item, ["CR-101", "DB-01"],
+               lambda p, r, o: (r, "device DB-01 already exists" in o, ids(p.doors["D101"].devices))),
+      (False, True, ["CR-101"]))
+check("main.py edit_item: a refused rename changes NOTHING (not even the location)",
+      scenario(main.edit_item, ["DB-01", "Gate 3", "CR-101"],
+               lambda p, r, o: (r, p.devices["DB-01"].location)),
+      (False, "Security office"))
+
+print("\n--- moving a device (2026-12-19, written by Claude) ---")
+
+
+def moved(to):
+    project = two_doors()
+    device = project.move_device("CR-101", to)
+    return project, device
+
+
+check("to another door: off the old one, on the new one, ID kept",
+      lambda: (lambda p, d: (ids(p.doors["D101"].devices), ids(p.doors["D102"].devices), d.door_number))(*moved("D102")),
+      ([], ["CR-102", "CR-101"], "D102"))
+check("to no door: loose, keeps its old door's location",
+      lambda: (lambda p, d: (list(p.devices), d.door, d.location, ids(p.doors["D101"].devices)))(*moved("")),
+      (["DB-01", "CR-101"], None, "Main Lobby", []))
+
+
+def loose_to_door():
+    project = two_doors()
+    project.move_device("DB-01", "D101")
+    return list(project.devices), ids(project.doors["D101"].devices), project.doors["D101"].devices[-1].location
+check("a loose device onto a door: leaves project.devices, takes the door's location", loose_to_door,
+      ([], ["CR-101", "DB-01"], "Main Lobby"))
+
+
+def stages_follow():
+    project = two_doors()
+    project.add_door_device("D101", Device("DC-101", "Door contact"))   # so D101 isn't left empty
+    project.doors["D101"].devices[0].set_stage("Constrained")      # door D101 becomes Constrained
+    project.move_device("CR-101", "D102")
+    return project.doors["D101"].stage_name(), project.doors["D102"].stage_name()
+check("both doors re-check their stage (the blocked device takes the block with it)", stages_follow,
+      ("In progress", "Constrained"))
+
+
+def keeps_progress():
+    project = two_doors()
+    device = project.find_device("CR-101")
+    device.set_stage("In progress")
+    device.add_note("needs a new back box")
+    project.move_device("CR-101", "D102")
+    return device.stage_name(), device.notes, len(device.history)
+check("stage, notes and history go with it", keeps_progress, ("In progress", ["needs a new back box"], 1))
+check_raises("no such device", lambda: two_doors().move_device("NOPE", "D101"), ValueError, "no device NOPE")
+check_raises("no such door", lambda: two_doors().move_device("CR-101", "D999"), ValueError, "no door D999")
+check_raises("already on that door", lambda: two_doors().move_device("CR-101", "D101"), ValueError,
+             "CR-101 is already on door D101")
+check_raises("already loose", lambda: two_doors().move_device("DB-01", ""), ValueError, "DB-01 is already loose")
+check("main.py Move device: to another door", scenario(main.move_device, ["CR-101", "D101"],
+      lambda p, r, o: (r, "already on door D101" in o)), (False, True))
+
+
+def menu_move():
+    project = two_doors()
+    result, output = run(main.move_device, project, ["CR-102", ""])
+    return result, list(project.devices), "Moved CR-102 to no door (loose)." in output
+check("main.py Move device: Enter -> loose, saved (True)", menu_move, (True, ["DB-01", "CR-102"], True))

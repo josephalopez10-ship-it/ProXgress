@@ -283,7 +283,7 @@ def run_step3c_checks():
 
     check("Door details", lambda: door_with_devices().details(),
           ["ID: D101", "Type: Door", "Location: Main Lobby", "Stage: In progress (2 of 4)",
-           "CAD ID: none", "Devices: CR-101, DC-101"])      # step 7 added the CAD ID line
+           "Devices: CR-101, DC-101"])      # (the step 7 CAD ID line was removed 2026-12-19)
     check("Door with no devices", lambda: Door("D9", "Roof").details()[-1], "Devices: none")
     check("Device details", lambda: door_with_devices().devices[0].details(),
           ["ID: CR-101", "Type: Device", "Location: Main Lobby", "Stage: Not started (1 of 4)",

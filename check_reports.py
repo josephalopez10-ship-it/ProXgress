@@ -138,17 +138,17 @@ try:
     # camera on the real today, so its row expects today's date.
     project = make_project()
     check("door row", lambda: reports.item_row(project.doors["D102"]),
-          ["D102", "", "Door", "", "Server Room", "", "In progress", "no", "", ""])
+          ["D102", "Door", "", "Server Room", "", "In progress", "no", "", ""])
     check("device row: its door, notes joined", lambda: reports.item_row(project.doors["D101"].devices[0]),
-          ["CR-101", "", "Device", "", "Main Lobby", "D101", "Not started", "no", "",
+          ["CR-101", "Device", "", "Main Lobby", "D101", "Not started", "no", "",
            "needs a new back box | check strike"])
     check("camera row", lambda: reports.item_row(project.cameras["CAM-01"]),
-          ["CAM-01", "", "Camera", "Dome", "Parking Lot, north", "", "Complete", "yes",
+          ["CAM-01", "Camera", "Dome", "Parking Lot, north", "", "Complete", "yes",
            models.today().isoformat(), ""])
     check("device not on a door", lambda: reports.item_row(Device("DU-1", "Duress button")),
-          ["DU-1", "", "Device", "", "", "", "Not started", "no", "", ""])
-    check("10 values, all strings (step 7; Camera code 2026-12-13; Completed on 2026-12-19)",
-          lambda: [type(v) for v in reports.item_row(project.doors["D101"])], [str] * 10)
+          ["DU-1", "Device", "", "", "", "Not started", "no", "", ""])
+    check("9 values, all strings (Camera code 2026-12-13; Completed on and no CAD ID 2026-12-19)",
+          lambda: [type(v) for v in reports.item_row(project.doors["D101"])], [str] * 9)
 
     def completed_on_column():
         door = Door("D9", "Hall")
@@ -159,7 +159,7 @@ try:
             models.today = REAL_TODAY
         old = Door.from_dict({"item_id": "D8", "location": "", "stage": "Complete", "notes": [],
                               "cad_id": "", "devices": []})          # completed before step 9
-        return reports.CSV_HEADER[8], reports.item_row(door)[8], reports.item_row(old)[8]
+        return reports.CSV_HEADER[7], reports.item_row(door)[7], reports.item_row(old)[7]
     check("Completed on: the date (2026-12-15), blank when there's no date", completed_on_column,
           ("Completed on", "2026-12-15", ""))
 
@@ -170,9 +170,9 @@ try:
     check("one line per item", lambda: [row[0] for row in read_csv(TEMP_FILE)[1:]],
           ids(items))
     check("Camera code column: a camera's code, blank for doors and devices",
-          lambda: (reports.CSV_HEADER[3], [row[3] for row in read_csv(TEMP_FILE)[1:]]),
+          lambda: (reports.CSV_HEADER[2], [row[2] for row in read_csv(TEMP_FILE)[1:]]),
           ("Camera code", ["", "", "", "", "Dome"]))
-    check("a comma in a value survives", lambda: read_csv(TEMP_FILE)[-1][4], "Parking Lot, north")   # column 4 since Camera code
+    check("a comma in a value survives", lambda: read_csv(TEMP_FILE)[-1][3], "Parking Lot, north")   # the Location column
     check("no blank lines between rows", lambda: len(TEMP_FILE.read_text().splitlines()), 6)
     check("no items -> just the header, returns 0",
           lambda: (reports.export_csv([], TEMP_FILE), read_csv(TEMP_FILE)), (0, [reports.CSV_HEADER]))

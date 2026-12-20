@@ -219,6 +219,17 @@ try:
           lambda: reports.completed_between(sample(), date(2027, 1, 1), date(2027, 1, 31)), [])
     check("no items -> []", lambda: reports.completed_between([], date(2026, 12, 7), date(2026, 12, 13)), [])
 
+    print("\n--- weekly_completions (2026-12-19, written by Claude) ---")
+    check("8 weeks, oldest first, the last is this week (up to today)",
+          lambda: [(m.isoformat(), n) for m, n in reports.weekly_completions(sample(), date(2026, 12, 13))][-3:],
+          [("2026-11-23", 0), ("2026-11-30", 1), ("2026-12-07", 3)])
+    check("weeks=3 -> 3 rows; Mondays even across a month end",
+          lambda: [m.isoformat() for m, n in reports.weekly_completions(sample(), date(2026, 12, 2), weeks=3)],
+          ["2026-11-16", "2026-11-23", "2026-11-30"])
+    check("the current week stops at today (a later completion isn't counted yet)",
+          lambda: reports.weekly_completions(sample(), date(2026, 12, 9), weeks=1), [(date(2026, 12, 7), 1)])
+    check("no items -> zeros", lambda: [n for m, n in reports.weekly_completions([], date(2026, 12, 13))], [0] * 8)
+
 finally:
     models.today = REAL_TODAY
     shutil.rmtree(TEMP, ignore_errors=True)

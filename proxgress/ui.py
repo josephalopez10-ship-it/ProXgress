@@ -98,7 +98,7 @@ def items_table(items, title="Items"):
         table.add_column(header)
 
     for item in items:
-        # STEP 7: show item.name in the ID column, so doors show their CAD ID
+        # STEP 7: show item.name in the ID column, so doors show their reader label
         table.add_row(item.name, item_kind(item), item.location, item.stage_name())
 
     return table

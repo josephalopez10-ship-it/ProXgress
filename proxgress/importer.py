@@ -60,6 +60,17 @@ STANDARD DOOR DEVICES (added by Claude, 2026-12-13, at Joseph's request)
     there were. Every door in the project is checked, so a re-import fills in doors
     imported before this rule existed (and puts back one that was deleted).
 
+CHECKING ROWS (added by Claude, 2026-12-19, at Joseph's request)
+    Drawing sets have oddities, so every data row is checked before it's imported:
+    - A row missing what's needed to make its item (no camera ID; no device ID or device
+      type; an ALARM row with no panel board) is SKIPPED and listed in the report under
+      "Rows skipped (missing information)", so nothing half-made gets in (an empty device
+      ID used to become a device called "AC-").
+    - A row whose building code (cell 1) differs from what most rows say is still
+      IMPORTED, but listed under "Different building code (imported, check these)". It may
+      be a typo on the drawing, or a genuine other building: a person should look.
+    row_problem() and building_code() do the checking; long lists show the first 10.
+
 WHAT GETS SKIPPED (and reported, never silently lost)
     - rows already in the project (duplicates): so importing the same PDF twice is safe
     - devices with no door ("N/A"): power fail, tamper switches, duress buttons...
@@ -70,6 +81,7 @@ Run the checks from the ProXgress folder:  python check_import.py
 """
 
 import re
+from collections import Counter
 
 import pdfplumber
 
@@ -169,6 +181,69 @@ def standard_devices_needed(door):
             if ending in wanted and not any(re.search(pattern, t) for t in types)]
 
 
+READER_TYPES = ("CARD READER", "IRIS READER")    # adding one of these by hand brings the extras
+
+
+def is_reader(device):
+    """(2026-12-19, Claude) True for a card or iris reader (any capitals)."""
+    return device.device_type.upper() in READER_TYPES
+
+
+def add_standard_devices(project, door):
+    """(2026-12-19, Claude, at Joseph's request) Give door the standard devices it's missing
+    (see standard_devices_needed), with IDs like "131.2-REX", and return the new devices.
+    Used when a reader is added BY HAND (main.py's Add device, the GUI's Add item); the
+    import does the same thing in its own loop. An ID that's already taken anywhere in the
+    project is skipped, so this never makes a duplicate. The door's stage is re-checked."""
+    taken = project.device_ids()
+    added = []
+    for ending, device_type in standard_devices_needed(door):
+        item_id = f"{door.item_id}-{ending}"
+        if item_id in taken:
+            continue
+        device = Device(item_id, device_type)
+        door.add_device(device)
+        added.append(device)
+    door.sync_with_devices()
+    return added
+
+
+def building_code(row):
+    """(2026-12-19, Claude) A data row's building code, cell 1 (e.g. "BLDG1"), or "".
+    It's the same column in every system's schedule."""
+    return clean(row[1]) if len(row) > 1 else ""
+
+
+def row_problem(fields):
+    """(2026-12-19, Claude) Why a parsed row can't be imported, or "" if it's fine.
+        VIDEO with no camera ID                  -> "no camera ID"
+        a device with no device ID               -> "no device ID"
+        a device with no device type             -> "no device type"
+        ALARM with no panel board                -> "no panel board" (its ID needs the board)
+    """
+    if fields["system"] == "VIDEO":
+        return "" if fields["camera_id"] else "no camera ID"
+    if not fields["device_id"]:
+        return "no device ID"
+    if not fields["device_type"]:
+        return "no device type"
+    if fields["system"] == "ALARM" and not fields["board"]:
+        return "no panel board"
+    return ""
+
+
+def describe_row(fields):
+    """(2026-12-19, Claude) A short description of a row for the report, from whatever it
+    has: e.g. "ACCESS CONTROL, door 131.2, CARD READER"."""
+    parts = [fields["system"]]
+    if fields.get("door") and fields["door"] != "N/A":
+        parts.append(f"door {fields['door']}")
+    for key in ("device_type", "camera_type", "device_id", "camera_id"):
+        if fields.get(key):
+            parts.append(fields[key])
+    return ", ".join(parts)
+
+
 def device_label(fields):
     """An ACCESS CONTROL device's label: f"{door_type}-{device_id}", e.g. "CFS31X-152".
     "" for other systems, or when the row has no door type."""
@@ -217,7 +292,14 @@ def import_rows(project, rows):
     # The scoreboard: counts (numbers) and lists of what was skipped. Filled in as we go.
     report = {"doors_added": 0, "devices_added": 0, "cameras_added": 0,
               "duplicates": [], "not_on_a_door": [], "ignored": 0, "labels_added": 0,
-              "standard_added": 0}
+              "standard_added": 0,
+              "skipped_rows": [],       # (2026-12-19) rows missing what's needed, and why
+              "other_building": []}     # (2026-12-19) imported, but with an unusual building code
+
+    # (2026-12-19, Claude) The building code most data rows have. Counter counts how many
+    # times each value appears; most_common(1) gives [(value, count)] for the top one.
+    codes = Counter(building_code(row) for row in rows if parse_row(row) is not None)
+    usual_building = codes.most_common(1)[0][0] if codes else ""
 
     # Every ID already in the project, in a SET (a list with no repeats, and instant "in" checks).
     # Think of it as a guest list: before letting an item in, check it isn't already on the list.
@@ -231,6 +313,16 @@ def import_rows(project, rows):
         if fields is None:                        # a title/header row: count it, move on
             report["ignored"] += 1
             continue                              # continue = skip to the NEXT row
+
+        # (2026-12-19, Claude) Check the row before making anything from it.
+        problem = row_problem(fields)
+        if problem:                               # can't make an item from it: skip, say why
+            report["skipped_rows"].append(f"{describe_row(fields)}: {problem}")
+            continue
+        code = building_code(row)
+        if usual_building and code != usual_building:     # imported below, but listed
+            report["other_building"].append(f"{describe_row(fields)} (building {code or 'blank'}, "
+                                            f"most rows say {usual_building})")
 
         # ---- cameras ----
         if fields["system"] == "VIDEO":
@@ -389,5 +481,13 @@ def format_report(report):
         lines.insert(2, f"  of those, standard door contacts / locks / REXes: {report['standard_added']}")
     for entry in report["not_on_a_door"]:          # then list each skipped device by name,
         lines.append(f"  {entry}")                # indented so it sits under its heading
-
+    # (2026-12-19, Claude) The row checks. .get: reports made before this have no such keys.
+    for key, heading in (("skipped_rows", "Rows skipped (missing information)"),
+                         ("other_building", "Different building code (imported, check these)")):
+        entries = report.get(key, [])
+        if entries:
+            lines.append(f"{heading}: {len(entries)}")
+            lines += [f"  {entry}" for entry in entries[:10]]          # the first 10...
+            if len(entries) > 10:
+                lines.append(f"  ... and {len(entries) - 10} more")   # ...and how many more
     return lines

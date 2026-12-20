@@ -98,12 +98,17 @@ InstallItem (base class)
   gives today's date (checks fake it).
 
 Door(InstallItem)
-  door_number (the key), location, cad_id, devices
+  door_number (the key), location, devices
   Displayed as "<door number> - <reader label>", e.g. "131.2 - CFS31X-152"
   (added 2026-12-13, at Joseph's request). reader_label() gives the label of
   the door's CARD READER device, else of its first labelled device. A door
-  with no labelled devices shows "<door number> - <CAD ID>", or just the
-  number. Search by door still matches number, location and CAD ID.
+  with no labelled devices shows just its number. Search by door matches
+  number and location (the GUI also finds a door by its devices' IDs and
+  labels).
+  CAD IDs REMOVED 2026-12-19 (Claude, at Joseph's request): no cad_id on
+  doors, no CAD ID box/question/column anywhere. Old files that saved one
+  still load (it's ignored, and dropped at the next save). The real project
+  had no CAD IDs, so nothing was lost. check_cad.py became check_names.py.
   add_device(device) links the device to the door.
 
 Device(InstallItem)
@@ -125,6 +130,19 @@ Project
   name, doors {}, devices {} (loose devices), cameras {}
   add/delete/rename for doors, devices and cameras, all_items(), search(text),
   progress(), to_dict / from_dict
+  move_device(id, door_number) (2026-12-19, Claude): moves a device to another
+  door, or off its door ("" = loose; it keeps its old door's location). ID,
+  stage, notes and history go with it; both doors re-check their stages.
+  set_stage_many(items, stage) / undo_many(changed) (2026-12-19, Claude): bulk
+  stage changes. A door takes its devices with it, except to Constrained
+  (only the door). undo_many puts every item back, last change first.
+  DEVICE IDs ARE UNIQUE ACROSS THE PROJECT (2026-12-19, Claude, at Joseph's
+  request): device_ids() is every device ID, loose and on doors;
+  find_device(id) finds one anywhere. add_device, rename_device (now for
+  door devices too) and the new add_door_device(door_number, device) all
+  refuse an ID used anywhere. Door.add_device itself still doesn't check
+  (loading and the importer use it, and check IDs their own way): to add a
+  device to a door from the apps, use project.add_door_device.
   all_items() order: each door then its devices, then loose devices, then
   cameras.
 
@@ -173,13 +191,21 @@ Main menu:  1) Open project  2) New project  3) Delete project  q) Quit
 Project menu (autosaves after any change):
    1 Show items        6 Set stage        11 Edit item
    2 Add door          7 Add note         12 Import PDF
-   3 Add device        8 Search           13 Report
+   3 Add device        8 Search           13 Report (+ completed per week)
    4 Add camera        9 Delete item      14 Export CSV
-   5 Advance stage    10 View item         b Back
+   5 Advance stage    10 View item        15 Move device
+                                          16 Set stage for many
+                                           b Back
+  (2026-12-19, Claude, at Joseph's request: 15 and 16 are new; View item
+  now shows "Completed on" and the last 5 stage changes; Report ends with a
+  "Completed per week" table; Add device with a card or iris reader also
+  adds the door's standard contact/lock/REX; a loose device no longer shows
+  an empty "Door:" line.)
 
   - Add device: press Enter for "no door" and it asks for a location instead
     (a loose device).
-  - Edit item: change location, IDs (renames), and a door's CAD ID.
+  - Edit item: change location and IDs (renames; the rename happens first,
+    so a refused one changes nothing).
   - Ctrl+C / Ctrl+D quits cleanly.
   - Rule: ui.py and reports.py return PLAIN text; main.py adds the colours.
 
@@ -228,22 +254,28 @@ side-by-side tables, so tables are used.
     each import, so a re-import fills in doors imported before this rule.
   - A report prints at the end: doors / devices / cameras added, added without
     a door, duplicates, skipped rows.
-  - Door CAD IDs only appear as tags on the floor plans (no table links them
-    to door numbers), so they are entered by hand with Edit item.
   - Device and camera type codes (e.g. KBO, KBW for cameras) are explained
     on the drawing set's LEGEND sheet. The app stores the codes as they
     appear; showing full names from the legend could come later.
 
-  PLANNED, NOT BUILT YET - checking imported rows:
-    Drawing sets have data oddities, e.g. a row with a different building
-    code from the rest. The plan is for the import to check rows and FLAG
-    odd ones in the report rather than import them silently. Today the
-    importer only skips duplicates; it does not check building codes or
-    other fields.
+  CHECKING IMPORTED ROWS (built 2026-12-19 by Claude, at Joseph's request):
+    - A row missing what's needed (no camera ID; no device ID or type; an
+      ALARM row with no panel board) is SKIPPED and listed under "Rows
+      skipped (missing information)" (an empty device ID used to make a
+      device called "AC-").
+    - A row whose building code (cell 1) differs from what most rows say is
+      IMPORTED but listed under "Different building code (imported, check
+      these)": a typo or a genuine other building, a person should look.
+    Long lists show 10 lines, then "... and N more". Not yet tried on a real
+    drawing set: the first real import will show what it flags.
+  STANDARD DEVICES BY HAND (2026-12-19, Claude): adding a CARD READER or
+    IRIS READER to a door by hand (terminal Add device, GUI Add item) also
+    adds the door's missing standard devices (add_standard_devices, is_reader),
+    skipping any ID already taken. Other device types add nothing extra.
 
-Functions: clean, parse_row, device_item_id, device_label,
-standard_devices_needed, import_rows, read_pdf_rows,
-parse_page_range, format_report.
+Functions: clean, parse_row, building_code, row_problem, describe_row,
+device_item_id, device_label, standard_devices_needed, add_standard_devices,
+is_reader, import_rows, read_pdf_rows, parse_page_range, format_report.
 
 Reference run on a real drawing set (18 schedule pages): ~2,290 rows read in
 about 80 seconds -> ~250 doors, ~450 devices, ~1,750 cameras, 80 loose
@@ -256,9 +288,10 @@ devices, 2 duplicates.
   - Progress per kind (doors / devices / cameras): done, total, percent
   - Stage counts: how many items sit at each stage
   - CSV export of items to data/exports/ (asks before overwriting)
-    Columns: ID, CAD ID, Type, Camera code, Location, Door, Stage, Complete,
-    Completed on, Notes. Camera code (KBO, KBW...; blank for doors and
-    devices) added 2026-12-13 by Claude at Joseph's request. Completed on
+    Columns: ID, Type, Camera code, Location, Door, Stage, Complete,
+    Completed on, Notes. (The CAD ID column was removed 2026-12-19.)
+    Camera code (KBO, KBW...; blank for doors and devices) added
+    2026-12-13 by Claude at Joseph's request. Completed on
     (the date as 2026-12-19, from completed_on(); blank if not complete or
     completed before step 9) added 2026-12-19 by Claude at Joseph's request.
 Functions: items_of_kind, stage_counts, kind_progress, item_row, export_csv,
@@ -295,6 +328,12 @@ Structure: a ProXgressApp class with a NavigationRail:
              not complete/constrained; a door shows under Constrained when
              one of its devices is), list capped at 200 rows, click a row to open
              the detail panel; Add item button.
+             SELECT MODE (2026-12-19, Claude): the Select button beside the
+             count turns rows into tick boxes (a tap ticks instead of
+             opening); "Select all shown" ticks what the search/filter show;
+             one button per stage sets every ticked item at once (a door
+             takes its devices with it, except to Constrained), saves once,
+             and offers Undo for the lot. Done leaves Select mode.
              Devices on a door have NO row of their own (2026-12-13): the
              door's row says "N devices", and searching a device's ID or a
              reader label finds its door. Loose devices keep their rows.
@@ -304,8 +343,9 @@ Structure: a ProXgressApp class with a NavigationRail:
              cursor in the note box), notes,
              Edit (pencil) and Delete (bin, asks first) buttons; saves
              after every change. Lines with no value ("Location: " or
-             "CAD ID: none") are hidden (is_blank_line; the terminal app
-             still shows them).
+             "Switch: none") are hidden (is_blank_line).
+             A device's panel has a Move button (2026-12-19): type a door
+             number, or leave it blank to make the device loose.
              A door's panel lists its devices under its info (2026-12-13):
              type, ID · label · stage, and an arrow that moves the device on
              one stage (with Undo) without leaving the door. Click a device
@@ -334,13 +374,15 @@ Structure: a ProXgressApp class with a NavigationRail:
              problem; save_new_item shows it in red. After adding, the Items
              page opens with the new item's panel (search/filter cleared).
              Device IDs are checked against EVERY device, door ones included
-             (see section 14: the terminal app doesn't do this yet).
+             (the terminal app too, since 2026-12-19). Adding a card/iris
+             reader to a door also adds the door's standard devices, with a
+             message saying which.
   Edit item  pop-up from the panel's pencil: the item's boxes, filled in.
              A blank box means "make it blank" (a blank ID is refused).
-             Door: number, location, CAD ID. Camera: ID, type, location,
+             Door: number, location. Camera: ID, type, location,
              switch, height. Device: ID, type, label, + location if loose (a door
-             device's location is its door's; moving a device to another
-             door isn't possible yet). The rename (the only step that can
+             device's location is its door's; to change its door, use the
+             Move button). The rename (the only step that can
              fail) runs FIRST, so a refused edit changes nothing.
 
 GUI build steps:
@@ -464,19 +506,21 @@ GUI build steps:
 Each part has a check script. Run with the venv's python, e.g.
   .venv/bin/python check_models.py
 
-Status on 2026-12-19 (step 10 finished):
+Status on 2026-12-19 (after CAD removal and ideas 1-8):
   check_models.py    83 pass
   check_storage.py   23 pass
   check_ui.py        29 pass
   check_menu.py      62 pass
-  check_import.py    68 pass   (uses a made-up PDF, never real drawings)
+  check_import.py    76 pass   (uses a made-up PDF, never real drawings)
   check_reports.py   48 pass
-  check_loose.py     35 pass
-  check_cad.py       34 pass
-  check_gui.py       198 pass  (no window opens)
-  check_history.py   29 pass   (step 9: dates; fakes today(), no real data)
+  check_loose.py     59 pass   (loose devices, unique device IDs, moving devices)
+  check_names.py     30 pass   (was check_cad.py: names, View item dates,
+                                standard devices by hand)
+  check_gui.py       209 pass  (no window opens)
+  check_history.py   33 pass   (step 9 dates + weekly_completions)
   check_backup.py    27 pass   (step 10: backups; temp folders only)
-  Total: 636 pass, 0 fail.
+  check_bulk.py      12 pass   (bulk stage changes, model + terminal)
+  Total: 691 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -554,7 +598,8 @@ Status on 2026-12-19 (step 10 finished):
             checks pass. The GUI plan (8a-8j) is complete.
             Tested on Joseph's phone over the web. Fixes from that test,
             built by Claude at Joseph's request: the detail panel hides
-            empty lines ("Location: ", "CAD ID: none"), and on a phone the
+            empty lines ("Location: ", and the since-removed CAD ID line),
+            and on a phone the
             dashboard's kind cards stack full width instead of 260 px.
             9 new GUI checks; all 571 pass.
             Also fixed the search box's border_radius deprecation warning
@@ -572,6 +617,23 @@ Status on 2026-12-19 (step 10 finished):
             as well. All 635 checks pass.
             CSV export: a "Completed on" column after Complete (Claude, at
             Joseph's request). 636 checks pass.
+            Duplicate device IDs fixed in the models (Claude, at Joseph's
+            request): every add/rename checks all devices, loose and on
+            doors (Project.device_ids, find_device, add_door_device).
+            main.py's Add device and Edit item use them, and Edit item now
+            renames FIRST, so a refused rename changes nothing. The real
+            project had no duplicates. 13 new checks; 649 pass.
+            Then, all by Claude at Joseph's request ("do 1-8, forget CAD
+            IDs entirely"): CAD IDs removed everywhere (none were in use);
+            bulk stage changes (GUI Select mode, terminal 16); "Completed
+            per week" chart (dashboard) and table (terminal report); Move
+            device (GUI Move button, terminal 15, Project.move_device);
+            import row checking (skip rows missing info, list unusual
+            building codes); standard devices when a reader is added by
+            hand; dates in the terminal's View item; no empty "Door:" line
+            for loose devices. Real-window test at phone size on made-up
+            data: chart labels and the device panel's buttons were fixed to
+            fit. 691 checks pass. Photos were started and put off.
 
 
 -------------------------------------------------------------------------------
@@ -603,29 +665,16 @@ Drawings and job data describe client security systems.
 -------------------------------------------------------------------------------
 14. KNOWN GAPS / IDEAS
 -------------------------------------------------------------------------------
-  - Device IDs can repeat in the terminal app: Project.add_device only
-    checks LOOSE devices and Door.add_device checks nothing, so main.py's
-    Add device (and Edit item renames) can make two devices with one ID on
-    different doors. The GUI checks every device (gui.py device_ids). Fix
-    the models so both front ends are safe.
-  - main.py's Edit item changes the location BEFORE renaming. If the rename
-    is refused (taken ID) it returns False, but the new location stays on
-    the item in memory and is saved with the next change. Fix: rename
-    first, as gui.py's edit_item_in_project does.
-  - Moving a device to a different door (GUI and terminal).
-  - Standard door devices are only added by an import. Adding a reader by
-    hand (Add item) doesn't add them, and a re-import puts back a standard
-    device that was deleted. A door that gets a 2nd reader after it already
-    got a REX keeps the REX.
-  - Small display tidy-up (Joseph's code): a loose device's details()
-    includes an empty "Door:" line (Device.details in models.py). The GUI
-    panel now hides "Door:" lines, but the terminal app still shows it.
-    (The "Door ·" dangling dot in item_tile was fixed by Claude on
-    2026-12-13.)
+  - A re-import puts back a standard device that was deleted. A door that
+    gets a 2nd reader after it already got a REX keeps the REX.
+  - A door left with no devices (all moved or deleted) keeps its last stage
+    (sync_with_devices has nothing to go by).
+  - Photos on items (started 2026-12-19, then put off by Joseph; needs file
+    upload in the web version).
+  - Backups copy the project files only (no photos exist yet; if photos
+    are added, the backup must include them).
   - Still untried: the Browse button's file chooser (zenity) with a mouse.
-  - Import should check rows and flag odd ones (see section 7).
   - Show full device/camera names from the legend sheet (optional).
-  - Local web version for phone use on site; online version later.
-  - Bulk stage updates (many items at once).
-  - CAD IDs are typed by hand (no CSV of door-number to CAD-ID yet).
+  - Online version (logins for several users) later. The local web version
+    works (section 3).
 ===============================================================================

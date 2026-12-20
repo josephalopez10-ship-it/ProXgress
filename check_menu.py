@@ -180,27 +180,27 @@ check("returns False", view(["D101"], lambda p, r, o: r), False)
 check("unknown ID -> message, False", view(["X9"],
       lambda p, r, o: (r, "nothing called X9" in o)), (False, True))
 
-print("\n--- edit_item (step 3c; step 7 adds a CAD ID question for doors) ---")
-check("change location only", scenario(main.edit_item, ["D102", "Server Room B", "", ""],
+print("\n--- edit_item (step 3c; the CAD ID question step 7 added was removed 2026-12-19) ---")
+check("change location only", scenario(main.edit_item, ["D102", "Server Room B", ""],
       lambda p, r, o: (r, p.doors["D102"].location, sorted(p.doors))), (True, "Server Room B", ["D101", "D102"]))
-check("Enter twice -> nothing changes, False", scenario(main.edit_item, ["D102", "", "", ""],
+check("Enter twice -> nothing changes, False", scenario(main.edit_item, ["D102", "", ""],
       lambda p, r, o: (r, p.doors["D102"].location)), (False, "Server Room"))
-check("rename a door (devices follow)", scenario(main.edit_item, ["D101", "", "", "D201"],
+check("rename a door (devices follow)", scenario(main.edit_item, ["D101", "", "D201"],
       lambda p, r, o: (r, sorted(p.doors), [d.door_number for d in p.doors["D201"].devices])),
       (True, ["D102", "D201"], ["D201", "D201"]))
 check("rename a camera", scenario(main.edit_item, ["CAM-01", "", "CAM-11"],
       lambda p, r, o: (r, list(p.cameras))), (True, ["CAM-11"]))
 check("rename a device (no location question)", scenario(main.edit_item, ["CR-101", "CR-201"],
       lambda p, r, o: (r, [d.item_id for d in p.doors["D101"].devices])), (True, ["CR-201", "DC-101"]))
-check("same ID typed again -> not a rename", scenario(main.edit_item, ["D102", "", "", "D102"],
+check("same ID typed again -> not a rename", scenario(main.edit_item, ["D102", "", "D102"],
       lambda p, r, o: (r, sorted(p.doors))), (False, ["D101", "D102"]))
-check("taken ID -> message, False", scenario(main.edit_item, ["D102", "", "", "D101"],
+check("taken ID -> message, False", scenario(main.edit_item, ["D102", "", "D101"],
       lambda p, r, o: (r, "door D101 already exists" in o, sorted(p.doors))), (False, True, ["D101", "D102"]))
 check("unknown ID -> message, False", scenario(main.edit_item, ["X9", "", ""],
       lambda p, r, o: (r, "nothing called X9" in o)), (False, True))
 
 print("\n--- step 3d: a door device's location is its door ---")
-check("edit a door's location -> its devices follow", scenario(main.edit_item, ["D101", "Lobby East", "", ""],
+check("edit a door's location -> its devices follow", scenario(main.edit_item, ["D101", "Lobby East", ""],
       lambda p, r, o: (r, [d.location for d in p.doors["D101"].devices])), (True, ["Lobby East", "Lobby East"]))
 check("device edit: Enter -> nothing changes, False", scenario(main.edit_item, ["CR-101", ""],
       lambda p, r, o: (r, p.doors["D101"].devices[0].item_id)), (False, "CR-101"))

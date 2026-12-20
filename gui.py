@@ -170,10 +170,10 @@ ADDING AN ITEM (step 8g)
             -> [Add] -> save_new_item -> add_item_to_project -> saved, pop-up closed,
                         and the new item's detail panel opens
 
-    The pop-up has every box (ID, type, location, CAD ID, door, switch, height); the chip
+    The pop-up has every box (ID, type, label, door, location, switch, height); the chip
     hides the ones that kind doesn't use. add_values() reads them all into one dict:
 
-        {"id": "D101", "type": "", "location": "Main lobby", "cad_id": "CAD-7",
+        {"id": "D101", "type": "", "location": "Main lobby", "label": "",
          "door": "", "switch": "", "mount_height": ""}
 
     already stripped of spaces. add_item_to_project picks out the keys its kind needs.
@@ -287,12 +287,12 @@ def history_lines(item, most=5):
 
 def is_blank_line(line):
     """True for a details() line with no real value after its label, e.g. "Location: " or
-    "CAD ID: none". The panel hides these (2026-12-13, Claude).
+    "Switch: none". The panel hides these (2026-12-13, Claude).
         is_blank_line("Location: ")      -> True
-        is_blank_line("CAD ID: none")    -> True
+        is_blank_line("Switch: none")    -> True
         is_blank_line("Location: Lobby") -> False
     """
-    label, colon, value = line.partition(":")     # "CAD ID", ":", " none"
+    label, colon, value = line.partition(":")     # "Switch", ":", " none"
     return bool(colon) and value.strip().lower() in ("", "none")
 
 
@@ -357,6 +357,9 @@ class ProXgressApp:
         self.search_text = ""       # step 8c: what's typed in the Items search box
         self.filter = "All"         # step 8c: which filter chip is selected
         self.selected = None        # step 8d: the item whose detail panel is open, or None
+        self.extra_added = []       # (2026-12-19) standard devices the last Add item brought along
+        self.selecting = False      # (2026-12-19) the Items page's Select mode (bulk stage changes)
+        self.chosen = []            # (2026-12-19) the items ticked in Select mode, in tick order
         self.pending_rows = None    # step 8e: rows read by the import preview, waiting for "Import"
         self.replace_ok = False     # step 8f: True once the "already exists" warning has been shown
         self.add_kind = "Door"      # step 8g: which chip is selected in the Add item pop-up
@@ -672,6 +675,7 @@ class ProXgressApp:
             *top,
             card_area,
             *[self.stages_card(row[0]) for row in progress],          # one stage chart per type
+            self.weekly_card(items),                                   # (2026-12-19) per week
         )
 
     def week_text(self, items):
@@ -737,6 +741,32 @@ class ProXgressApp:
             ft.Text(str(count), width=40)
         ])
 
+    def weekly_card(self, items, weeks=8):
+        """(2026-12-19, Claude, at Joseph's request) "Completed per week": a column chart of the
+        last 8 weeks (reports.weekly_completions), the current week on the right.
+        Flet 1.1 has no chart control built in, so each column is drawn from plain controls:
+            a Column of [the count, a coloured Container as tall as the count, the week's date]
+        and the columns sit side by side in a Row, lined up along the bottom (END)."""
+        rows = reports.weekly_completions(items, models.today(), weeks)
+        most = max(count for monday, count in rows)
+        tallest = 120                          # pixels for the busiest week
+        columns = []
+        for monday, count in rows:
+            height = round(count / most * tallest) if most else 0
+            columns.append(ft.Column(
+                [ft.Text(str(count), size=12),
+                 ft.Container(height=max(height, 2), width=20, border_radius=4,     # 2: a sliver for 0
+                              bgcolor=theme.DONE if count else ft.Colors.OUTLINE_VARIANT),
+                 # two lines ("14" over "Dec") so 8 weeks fit across a phone
+                 ft.Text(f"{monday.day}\n{monday:%b}", size=10, text_align=ft.TextAlign.CENTER)],
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=4))
+        title = ft.Text("Completed per week", size=16, weight=ft.FontWeight.BOLD)
+        hint = [] if most else [ft.Text("No dated completions yet: they're counted from now on.",
+                                        italic=True, size=13)]
+        chart = ft.Row(columns, vertical_alignment=ft.CrossAxisAlignment.END, spacing=8,
+                       scroll=ft.ScrollMode.AUTO)        # scrolls sideways if the screen is narrow
+        return ft.Card(content=ft.Container(padding=20, content=ft.Column([title, *hint, chart], spacing=12)))
+
     def stages_card(self, kind):
         """A card with one stage_row per stage, e.g. "Doors by stage". (Written for you.)"""
         stages = reports.KINDS[kind].STAGES
@@ -758,7 +788,7 @@ class ProXgressApp:
         # The controls that change later are kept on self, so the handlers can reach them.
         # value=self.search_text: coming back to Items keeps what you'd typed.
         self.search_field = ft.TextField(
-            value=self.search_text, hint_text="Search by number, ID, CAD ID or location",
+            value=self.search_text, hint_text="Search by number, ID, label or location",
             prefix_icon=ft.Icons.SEARCH, dense=True,
             # The rounded outline. (Was border_radius=24, which Flet 1.0 deprecated and
             # 1.3 removes; fixed 2026-12-13 by Claude.)
@@ -767,9 +797,16 @@ class ProXgressApp:
         )
         self.chips = ft.Row([self.filter_chip(key) for key in FILTERS], wrap=True, spacing=8)
         self.count_text = ft.Text()                            # filled in by refresh_items
+        # (2026-12-19, Claude) Select mode: tick several rows, then set all their stages at once.
+        # The Select button sits beside the count; the bar under them appears in Select mode.
+        self.select_button = ft.TextButton("Select", icon=ft.Icons.CHECKLIST, on_click=self.toggle_selecting)
+        self.bulk_bar = ft.Column(spacing=8, visible=False)    # filled in by refresh_bulk_bar
         # Step 8j: the search box, chips and count in one Column, so fit_items_page can hide
         # all three at once (on a phone, while the panel is open).
-        self.list_tools = ft.Column([self.search_field, self.chips, self.count_text], spacing=12)
+        self.list_tools = ft.Column([self.search_field, self.chips,
+                                     ft.Row([self.count_text, self.select_button],
+                                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+                                     self.bulk_bar], spacing=12)
         self.item_list = ft.ListView(spacing=2, expand=True)   # empty for now: refresh_items fills it
         # Step 8d: the detail panel, on the right of the list. visible=False hides it until
         # an item is clicked; show_detail fills it and shows it.
@@ -814,6 +851,7 @@ class ProXgressApp:
             self.count_text.value = f"Showing the first {SHOW_LIMIT} of {len(found)}. Search to narrow it down."
         else:
             self.count_text.value = f"{len(found)} items"
+        self.refresh_bulk_bar()                # (2026-12-19) "N selected" and the stage buttons
         self.page.update()                     # send the new rows and count to the screen
 
     def stage_color(self, item):
@@ -896,6 +934,18 @@ class ProXgressApp:
         # there without ever asking None for a .door (which would be an error).
         open_here = item is self.selected or (
             isinstance(self.selected, Device) and self.selected.door is item)
+        # (2026-12-19, Claude) Select mode: a tick box instead of the icon, and a tap ticks the
+        # row instead of opening it. "item in self.chosen" compares objects, like "is".
+        if self.selecting:
+            return ft.ListTile(
+                leading=ft.Checkbox(value=item in self.chosen,
+                                    on_change=lambda e: self.toggle_chosen(item)),
+                title=ft.Text(item.name, weight=ft.FontWeight.BOLD),
+                subtitle=ft.Text(" · ".join(part for part in parts if part)),
+                trailing=ft.Text(item.stage_name(), color=self.stage_color(item)),
+                on_click=lambda e: self.toggle_chosen(item),
+                selected=item in self.chosen,
+            )
         # A ListTile is a ready-made row: icon on the left, two lines of text, something on the right.
         return ft.ListTile(
             leading=ft.Icon(KIND_ICONS[kind], color=self.stage_color(item)),
@@ -906,6 +956,70 @@ class ProXgressApp:
             on_click=lambda e: self.select_item(item),
             selected=open_here
         )
+
+    # ---------- Select mode: bulk stage changes (2026-12-19, Claude, at Joseph's request) ----------
+    def toggle_selecting(self, e):
+        """The Select / Done button: turn Select mode on or off. Turning it on closes the panel
+        (a tap now ticks a row instead of opening it); turning it off forgets the ticks."""
+        self.selecting = not self.selecting
+        self.chosen = []
+        self.select_button.content = "Done" if self.selecting else "Select"
+        self.select_button.icon = ft.Icons.CLOSE if self.selecting else ft.Icons.CHECKLIST
+        if self.selecting:
+            self.selected = None
+            self.show_detail()
+        self.refresh_items()
+
+    def toggle_chosen(self, item):
+        """A tap on a row in Select mode: tick it, or untick it if it was ticked."""
+        if item in self.chosen:
+            self.chosen.remove(item)
+        else:
+            self.chosen.append(item)
+        self.refresh_items()
+
+    def choose_all_shown(self, e):
+        """"Select all shown": tick every row the search and filter show (up to the 200 drawn)."""
+        self.chosen = self.matching_items()[:SHOW_LIMIT]
+        self.refresh_items()
+
+    def refresh_bulk_bar(self):
+        """Fill in the bar under the count: how many are ticked, Select all shown, and one
+        button per stage. Hidden outside Select mode. The stage buttons are greyed out until
+        something is ticked."""
+        self.bulk_bar.visible = self.selecting
+        if not self.selecting:
+            return
+        stage_buttons = [ft.OutlinedButton(stage, on_click=lambda e, stage=stage: self.apply_bulk(stage),
+                                           disabled=not self.chosen,
+                                           style=ft.ButtonStyle(color=theme.STAGE_COLORS.get(stage)))
+                         for stage in models.STAGES]
+        self.bulk_bar.controls = [
+            ft.Row([ft.Text(f"{len(self.chosen)} selected", weight=ft.FontWeight.BOLD),
+                    ft.TextButton("Select all shown", on_click=self.choose_all_shown)], wrap=True),
+            ft.Text("Set them all to:", size=13),
+            ft.Row(stage_buttons, wrap=True, spacing=8),
+        ]
+
+    def apply_bulk(self, stage):
+        """A stage button in Select mode: set every ticked item to stage (models.set_stage_many:
+        a door takes its devices with it, except to Constrained), save once, leave Select mode,
+        and offer Undo for the lot."""
+        count = len(self.chosen)
+        changed = models.set_stage_many(self.chosen, stage)
+        self.save()
+        self.selecting = True                  # toggle_selecting flips it off and tidies up
+        self.toggle_selecting(None)
+        self.page.show_dialog(ft.SnackBar(
+            ft.Text(f"Set {count} item{'s' if count != 1 else ''} to {stage}."), action="Undo",
+            on_action=lambda e: self.undo_bulk(changed)))
+
+    def undo_bulk(self, changed):
+        """Undo's handler for a bulk change: put every item back, then save and redraw."""
+        models.undo_many(changed)
+        self.save()
+        self.show_detail()
+        self.refresh_items()
 
     def on_search(self, e):
         """STEP 8c. The search box's handler: Flet calls it after every key you type.
@@ -944,7 +1058,7 @@ class ProXgressApp:
             return
         kind = ui.item_kind(item)
 
-        # The lines details() gives (Location, CAD ID, Device type, Door, Switch...), minus the
+        # The lines details() gives (Location, Device type, Label, Door, Switch...), minus the
         # three the panel already shows in its own way.
         info = [ft.Text(line, size=13) for line in item.details()
                 if not line.startswith(("ID:", "Type:", "Stage:", "Devices:", "Door:"))
@@ -952,7 +1066,7 @@ class ProXgressApp:
         # (2026-12-13) "Devices:" is shown as a proper list below, and a door device's
         # "Door:" is the link in the top-left corner instead.
         # is_blank_line also drops lines with nothing to say, like "Location: " or
-        # "CAD ID: none" (2026-12-13, Claude). The terminal app still shows them.
+        # "Switch: none" (2026-12-13, Claude). The terminal app still shows them.
 
         # One stage_step per stage, top to bottom. enumerate gives each stage's index (0, 1, 2...).
         # Step 8i: each one sits in a clickable Container (ink = the ripple when it's tapped).
@@ -1007,16 +1121,24 @@ class ProXgressApp:
             if not item.devices:
                 devices.append(ft.Text("No devices on this door.", italic=True, size=14))
 
+        # (2026-12-19, Claude) A device gets a Move button (to another door, or off its door).
+        move_button = []
+        if isinstance(item, Device):
+            move_button = [ft.IconButton(ft.Icons.SWAP_HORIZ, tooltip="Move to another door",
+                                         on_click=self.move_dialog)]
         self.detail.content = ft.Column([
             # The kind (or the link back to the door) on the left; Edit (step 8h), Delete
             # (step 8i) and close (X) buttons on the right.
             ft.Row([corner,
-                    ft.Row([ft.IconButton(ft.Icons.EDIT, tooltip="Edit", on_click=self.edit_dialog),
+                    ft.Row([*move_button,                  # (2026-12-19) devices only: [] for others
+                            ft.IconButton(ft.Icons.EDIT, tooltip="Edit", on_click=self.edit_dialog),
                             ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip="Delete",
                                           on_click=self.delete_item_dialog),          # step 8i
                             ft.IconButton(ft.Icons.CLOSE, tooltip="Close", on_click=self.close_detail)],
                            spacing=0)],
-                   alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+                   # wrap (2026-12-19): with a long door link and the Move button, the buttons
+                   # drop under the link on a phone instead of pushing Close off the edge
+                   alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True),
             ft.Text(item.name, size=20, weight=ft.FontWeight.BOLD),
             *info,
             *devices,                          # (2026-12-13) near the top, so they're seen first
@@ -1421,10 +1543,11 @@ class ProXgressApp:
     ADD_BOXES = [("id", "Door number"), ("type", "Type (e.g. CARD READER, DOME)"),
                  ("label", "Label (e.g. CFS31X-152)"),
                  ("door", "Door number (blank = loose)"), ("location", "Location"),
-                 ("cad_id", "CAD ID (optional)"), ("switch", "Switch"), ("mount_height", "Mounting height")]
+                 ("switch", "Switch"), ("mount_height", "Mounting height")]
+    # (The "CAD ID (optional)" box for doors was removed 2026-12-19 with CAD IDs.)
     # Which boxes each kind shows. Device "location" is only for a LOOSE device: door_changed
     # hides it while a door number is typed (a door device's location is its door's).
-    KIND_BOXES = {"Door": ["id", "location", "cad_id"],
+    KIND_BOXES = {"Door": ["id", "location"],
                   "Device": ["id", "type", "label", "door", "location"],
                   "Camera": ["id", "type", "location", "switch", "mount_height"]}
     ID_LABELS = {"Door": "Door number", "Device": "Device ID", "Camera": "Camera ID"}
@@ -1471,7 +1594,8 @@ class ProXgressApp:
     def device_ids(self):
         """Every device ID in the project: loose ones AND the ones on doors. (project.devices
         alone is only the loose ones, so it can't tell you an ID is taken by a door device.)"""
-        return {item.item_id for item in self.project.all_items() if isinstance(item, Device)}
+        # (2026-12-19) The project can answer this itself now.
+        return self.project.device_ids()
 
     def show_new_item(self, item):
         """Show the Items page with item's panel open. The search and filter are cleared,
@@ -1488,7 +1612,7 @@ class ProXgressApp:
         message for the user (save_new_item shows it); don't print or show anything here.
 
         Door:    values["id"] blank -> raise ValueError("Door number can't be empty")
-                 door = Door(values["id"], values["location"], values["cad_id"])
+                 door = Door(values["id"], values["location"])
                  self.project.add_door(door)        (it raises "door ... already exists" itself)
         Camera:  values["id"] blank -> raise ValueError("Camera ID can't be empty")
                  Camera(values["id"], values["type"], values["location"],
@@ -1512,9 +1636,9 @@ class ProXgressApp:
         if kind == "Door":
             if not values["id"]:
                 raise ValueError("Door number can't be empty")
-            door = Door(values["id"], values["location"], values["cad_id"])
+            door = Door(values["id"], values["location"])    # (CAD ID removed 2026-12-19)
             self.project.add_door(door)
-            return door 
+            return door
         elif kind == "Camera":
             if not values["id"]:
                 raise ValueError("Camera ID can't be empty")
@@ -1532,6 +1656,10 @@ class ProXgressApp:
                     raise ValueError(f"no door {values['door']}")
                 self.project.doors[values["door"]].add_device(device)
                 device.door.sync_with_devices()    # (2026-12-13) a new device can change the door's stage
+                # (2026-12-19, Claude) A reader gets the door's standard devices too (door
+                # contact / lock / REX), as on import. save_new_item says what was added.
+                if importer.is_reader(device):
+                    self.extra_added = importer.add_standard_devices(self.project, device.door)
             else:
                 device.location = values["location"]
                 self.project.add_device(device)
@@ -1548,6 +1676,7 @@ class ProXgressApp:
             3. self.page.pop_dialog()
             4. self.show_new_item(item)
         """
+        self.extra_added = []                  # (2026-12-19) filled in when a reader brings extras
         try:
             item = self.add_item_to_project(self.add_kind, self.add_values())
         except ValueError as err:
@@ -1557,6 +1686,9 @@ class ProXgressApp:
         self.save()
         self.page.pop_dialog()
         self.show_new_item(item)
+        if self.extra_added:                   # e.g. "Also added: 131.2-DC, 131.2-LOCK, 131.2-REX"
+            self.page.show_dialog(ft.SnackBar(ft.Text(
+                "Also added: " + ", ".join(device.item_id for device in self.extra_added))))
 
 
     # ---------- Edit an item (step 8h) ----------
@@ -1572,12 +1704,11 @@ class ProXgressApp:
         return {"id": item.item_id,
                 "type": getattr(item, "device_type", None) or getattr(item, "camera_type", ""),
                 "location": item.location,
-                "cad_id": getattr(item, "cad_id", ""),
                 "label": getattr(item, "label", ""),
                 "door": "",
                 "switch": getattr(item, "switch", ""),
                 "mount_height": getattr(item, "mount_height", "")}
-        # getattr(item, "cad_id", "") = item.cad_id if it has one, otherwise "" (only doors do)
+        # getattr(item, "label", "") = item.label if it has one, otherwise "" (only devices do)
 
     def edit_dialog(self, e):
         """The panel's pencil button: open the pop-up, boxes filled in from self.selected."""
@@ -1624,7 +1755,7 @@ class ProXgressApp:
                                  on a door                 -> item.item_id = values["id"]
            The rename_ methods raise their own ValueError for a taken ID: let it go up.
         3. Then everything else, by kind:
-               Door    item.location, item.cad_id
+               Door    item.location
                Camera  item.camera_type (from values["type"]), item.location, item.switch,
                        item.mount_height
                Device  item.device_type (from values["type"]), and ONLY for a loose device:
@@ -1642,15 +1773,11 @@ class ProXgressApp:
             elif isinstance(item, Camera):
                 self.project.rename_camera(item.item_id, new_id)
             else:
-                if new_id in self.device_ids():
-                    raise ValueError(f"device {new_id} already exists")
-                if item.door is None:
-                    self.project.rename_device(item.item_id, new_id)
-                else:
-                    item.item_id = new_id
+                # (2026-12-19, Claude) rename_device now handles door devices too, and
+                # checks the new ID against every device in the project.
+                self.project.rename_device(item.item_id, new_id)
         if isinstance(item, Door):
             item.location = values["location"]
-            item.cad_id = values["cad_id"]
         elif isinstance(item, Camera):
             item.camera_type = values["type"]
             item.location = values["location"]
@@ -1708,7 +1835,7 @@ class ProXgressApp:
             3. item.stage = index
             4. the usual: self.save(), self.show_detail(), self.refresh_items()
             5. self.offer_undo(f"{item.name}: {item.stage_name()}", item, old)
-                  e.g. "2 - CAD-ROOF: Terminated"   with an Undo button
+                  e.g. "131.2 - CFS31X-152: In progress"   with an Undo button
         """
         if index == self.selected.stage:
             return
@@ -1719,6 +1846,41 @@ class ProXgressApp:
         self.show_detail()
         self.refresh_items()
         self.offer_undo(f"{item.name}: {item.stage_name()}", item, old)
+
+    # ---------- Move a device (2026-12-19, Claude, at Joseph's request) ----------
+    def move_dialog(self, e):
+        """The device panel's Move button: ask which door to move it to (blank = no door)."""
+        device = self.selected
+        now = f"on door {device.door.name}" if device.door is not None else "loose (on no door)"
+        self.move_field = ft.TextField(label="Move to door number (blank = no door)", autofocus=True,
+                                       on_submit=self.confirm_move)
+        self.move_message = ft.Text("", color=ft.Colors.ERROR)
+        self.page.show_dialog(ft.AlertDialog(
+            title=ft.Text(f"Move {device.item_id}"),
+            content=ft.Column([ft.Text(f"{device.device_type} {device.item_id} is {now}."),
+                               self.move_field, self.move_message],
+                              tight=True, width=self.dialog_width(420), spacing=8),
+            actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()),
+                     ft.FilledButton("Move", icon=ft.Icons.SWAP_HORIZ, on_click=self.confirm_move)],
+        ))
+
+    def confirm_move(self, e):
+        """The Move button (or Enter): Project.move_device does it, or raises ValueError with
+        a message, which stays in the pop-up so it can be fixed. Then save and show the device
+        in its new place, with a message."""
+        device = self.selected
+        number = (self.move_field.value or "").strip()
+        try:
+            self.project.move_device(device.item_id, number)
+        except ValueError as err:
+            self.move_message.value = str(err)
+            self.page.update()
+            return
+        self.save()
+        self.page.pop_dialog()
+        self.select_item(device)               # its panel again, now showing the new door
+        where = f"door {device.door.name}" if device.door is not None else "no door (loose)"
+        self.page.show_dialog(ft.SnackBar(ft.Text(f"Moved {device.item_id} to {where}.")))
 
     def delete_item_dialog(self, e):
         """The panel's bin button: ask first. A door's devices are deleted with it, so say so."""

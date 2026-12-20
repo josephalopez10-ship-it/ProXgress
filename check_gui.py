@@ -178,7 +178,7 @@ try:
           lambda: [card.content.content.controls[0].value for card in dashboard_for(mixed())[4].controls],
           ["Door", "Camera"])
     check("then one stage chart per type",
-          lambda: [c.content.content.controls[0].value for c in dashboard_for(mixed())[5:]],
+          lambda: [c.content.content.controls[0].value for c in dashboard_for(mixed())[5:-1]],   # [-1]: per week
           ["Doors by stage", "Cameras by stage"])
     check("Doors chart: Complete bar is 1 of the biggest (2 not started)",
           lambda: dashboard_for(mixed())[5].content.content.controls[-1].controls[1].value, 0.5)
@@ -189,12 +189,14 @@ try:
     from proxgress.models import Device
 
     def site():
-        """SITE: door 1 (Hall, complete), door 2 (Roof, CAD ID CAD-ROOF) with reader RDR-2, camera CAM-1 (Car park)."""
+        """SITE: door 1 (Hall, complete), door 2 (Roof) with reader RDR-2 labelled CFS-ROOF (so the
+        door is "2 - CFS-ROOF"), camera CAM-1 (Car park). (Door 2 had a CAD ID until CAD IDs were
+        removed on 2026-12-19; the reader label gives it the same kind of name.)"""
         project = Project("SITE")
         project.add_door(Door("1", location="Hall"))
-        project.add_door(Door("2", location="Roof", cad_id="CAD-ROOF"))
+        project.add_door(Door("2", location="Roof"))
         project.doors["1"].set_stage("Complete")
-        project.doors["2"].add_device(Device("RDR-2", "CARD READER"))
+        project.doors["2"].add_device(Device("RDR-2", "CARD READER", "CFS-ROOF"))
         project.add_camera(Camera("CAM-1", location="Car park"))
         return project
 
@@ -213,7 +215,7 @@ try:
     check("Loose devices only (RDR-2 is on door 2, so: none)", lambda: found("Device"), [])
     check("Not complete leaves out door 1", lambda: found("Not complete"), ["2", "CAM-1"])
     check("search by location, any case", lambda: found(text="PARK"), ["CAM-1"])
-    check("search finds a door by its CAD ID", lambda: found(text="cad-roof"), ["2"])
+    check("search finds a door by its reader label", lambda: found(text="cfs-roof"), ["2"])
     check("filter AND search together", lambda: (found("Door", "roof"), found("Camera", "roof")), (["2"], []))
 
     print("\n--- 8c: item_tile ---")
@@ -223,7 +225,7 @@ try:
         item = next(i for i in app.project.all_items() if i.item_id == item_id)
         return app.item_tile(item)
     check("returns a ListTile", lambda: type(tile_for("2")).__name__, "ListTile")
-    check("title is the item's name (door shows its CAD ID)", lambda: tile_for("2").title.value, "2 - CAD-ROOF")
+    check("title is the item's name (door shows its reader label)", lambda: tile_for("2").title.value, "2 - CFS-ROOF")
     check("subtitle: kind · location", lambda: (tile_for("2").subtitle.value, tile_for("CAM-1").subtitle.value),
           ("Door · Roof · 1 device", "Camera · Car park"))
     check("stage on the right", lambda: (tile_for("1").trailing.value, tile_for("CAM-1").trailing.value),
@@ -399,7 +401,7 @@ try:
     check("Constrained button: saved, row purple, button greyed, Next = In progress, Undo, note box ready",
           constrained_clicked,
           ("Constrained", "Constrained", theme.CONSTRAINED, True, "Next stage: In progress",
-           "2 - CAD-ROOF: Constrained. Add a note saying why.", "Undo", True))
+           "2 - CFS-ROOF: Constrained. Add a note saying why.", "Undo", True))
 
     def constrained_undone():
         app, page = items_page()
@@ -696,7 +698,7 @@ try:
 
     print("\n--- 8g: add_item_to_project ---")
     # ALPHA has door 1 (Hall) and door 2 (Roof). vals() is add_values()'s dict, blank by default.
-    BOXES = ("id", "type", "label", "location", "cad_id", "door", "switch", "mount_height")
+    BOXES = ("id", "type", "label", "location", "door", "switch", "mount_height")
 
     def vals(**typed):
         return {key: typed.get(key, "") for key in BOXES}
@@ -722,9 +724,9 @@ try:
         return run
 
     def new_door():
-        app, door = added("Door", id="D9", location="Lab", cad_id="CAD-9")
-        return type(door).__name__, app.project.doors.get("D9") is door, door.location, door.cad_id
-    check("Door: made, added and returned", new_door, ("Door", True, "Lab", "CAD-9"))
+        app, door = added("Door", id="D9", location="Lab")
+        return type(door).__name__, app.project.doors.get("D9") is door, door.location
+    check("Door: made, added and returned", new_door, ("Door", True, "Lab"))
     check("Door: blank number", add_error("Door"), "Door number can't be empty")
     check("Door: taken number", add_error("Door", id="1"), "door 1 already exists")
 
@@ -808,7 +810,7 @@ try:
           ("", ["C1"]))
 
     print("\n--- 8h: edit_item_in_project ---")
-    # SITE: door 1 (Hall), door 2 (Roof, CAD-ROOF) with reader RDR-2, camera CAM-1 (Car park).
+    # SITE: door 1 (Hall), door 2 (Roof, CFS-ROOF) with reader RDR-2, camera CAM-1 (Car park).
     # edit_site() adds a loose duress button DB-1 (Front desk) and a 2nd camera CAM-2.
 
     def edit_site():
@@ -847,11 +849,11 @@ try:
         return run
 
     def door_renamed():
-        app, door = edited("2", id="2A", location="Roof east", cad_id="CAD-R2")
-        return (sorted(app.project.doors), app.project.doors["2A"] is door, door.location, door.cad_id,
+        app, door = edited("2", id="2A", location="Roof east")
+        return (sorted(app.project.doors), app.project.doors["2A"] is door, door.location,
                 find(app, "RDR-2").door_number)
-    check("Door: renamed (its reader follows), location and CAD ID changed", door_renamed,
-          (["1", "2A"], True, "Roof east", "CAD-R2", "2A"))
+    check("Door: renamed (its reader follows), location changed", door_renamed,
+          (["1", "2A"], True, "Roof east", "2A"))
 
     def door_same_id():
         app, door = edited("2", location="Roof west")
@@ -859,9 +861,9 @@ try:
     check("Door: same ID, just a new location", door_same_id, (["1", "2"], "Roof west"))
 
     def door_blanked():
-        app, door = edited("2", location="", cad_id="")
-        return door.location, door.cad_id
-    check("a box emptied on purpose -> blank (not 'keep it')", door_blanked, ("", ""))
+        app, door = edited("2", location="")
+        return door.location
+    check("a box emptied on purpose -> blank (not 'keep it')", door_blanked, "")
     check("blank ID -> error, nothing changed", edit_error("2", id="", location="Elsewhere"),
           ("ID can't be empty", "untouched"))
     check("Door: taken number -> error, and the new location NOT applied either",
@@ -896,8 +898,9 @@ try:
     print("\n--- 8h: the Edit pop-up (save_edit) ---")
 
     def pencil(app):
-        """The Edit button in the open panel's top row."""
-        return app.detail.content.controls[0].controls[1].controls[0]
+        """The Edit button in the open panel's top row. (Found by its tooltip since 2026-12-19:
+        a device's row also has a Move button, so the positions differ by kind.)"""
+        return next(b for b in app.detail.content.controls[0].controls[1].controls if b.tooltip == "Edit")
 
     def edit_popup(item_id):
         app, page = items_page()
@@ -909,7 +912,7 @@ try:
         app, page = edit_popup("2")
         return {key: field.value for key, field in app.edit_fields.items()}
     check("pencil -> pop-up with the door's boxes, filled in", filled_in,
-          {"id": "2", "location": "Roof", "cad_id": "CAD-ROOF"})
+          {"id": "2", "location": "Roof"})
     check("a door's device has no Location box (but has a Label box)",
           lambda: list(edit_popup("RDR-2")[0].edit_fields), ["id", "type", "label"])
 
@@ -958,7 +961,7 @@ try:
         app, page, before = jumped("2", 2)
         bar = page.dialogs[-1]
         return type(bar).__name__, bar.content.value, bar.action
-    check("says what happened, with Undo", undo_offered, ("SnackBar", "2 - CAD-ROOF: Constrained", "Undo"))
+    check("says what happened, with Undo", undo_offered, ("SnackBar", "2 - CFS-ROOF: Constrained", "Undo"))
 
     def undone():
         app, page, before = jumped("CAM-1", 3)
@@ -992,7 +995,7 @@ try:
     print("\n--- 8i: deleting an item ---")
 
     def bin_button(app):
-        return app.detail.content.controls[0].controls[1].controls[1]
+        return next(b for b in app.detail.content.controls[0].controls[1].controls if b.tooltip == "Delete")
 
     def delete_by_click(item_id):
         """Open item_id's panel, click the bin, click Delete. Returns (app, page, what the pop-up said)."""
@@ -1014,7 +1017,7 @@ try:
         page.dialogs[-1].actions[0].on_click(None)          # Cancel
         return said, len(page.dialogs), ids(storage.load_project("SITE", TEMP))
     check("bin -> asks first (and says the door's device goes too); Cancel keeps it", asks_first,
-          (["Delete door 2 - CAD-ROOF?", "Its 1 device will be deleted with it.", "This can't be undone."],
+          (["Delete door 2 - CFS-ROOF?", "Its 1 device will be deleted with it.", "This can't be undone."],
            0, ["1", "2", "CAM-1", "RDR-2"]))
 
     def deleted_door():
@@ -1022,7 +1025,7 @@ try:
         return (ids(storage.load_project("SITE", TEMP)), app.selected, app.detail.visible,
                 [tile.title.value for tile in app.item_list.controls], page.dialogs[-1].content.value)
     check("door: gone with its device, saved, panel closed, list redrawn, message", deleted_door,
-          (["1", "CAM-1"], None, False, ["1", "CAM-1"], "Deleted 2 - CAD-ROOF."))
+          (["1", "CAM-1"], None, False, ["1", "CAM-1"], "Deleted 2 - CFS-ROOF."))
 
     def deleted_door_device():
         app, page, said = delete_by_click("RDR-2")
@@ -1127,7 +1130,7 @@ try:
         tile = device_tiles(app)[0]
         return "Devices (1)" in texts, tile.title.value, tile.subtitle.value, tile.trailing.disabled
     check("door panel lists its devices: type, then ID · stage, with an arrow", door_panel,
-          (True, "CARD READER", "RDR-2 · Not started", False))
+          (True, "CARD READER", "RDR-2 · CFS-ROOF · Not started", False))
 
     def empty_door_panel():
         app, page = items_page()
@@ -1143,7 +1146,7 @@ try:
         return (app.selected.item_id, type(corner).__name__, corner.content,
                 [tile.selected for tile in app.item_list.controls])
     check("clicking a device opens it; its door's row stays highlighted; corner links back",
-          device_opened, ("RDR-2", "TextButton", "Door 2 - CAD-ROOF", [False, True, False]))
+          device_opened, ("RDR-2", "TextButton", "Door 2 - CFS-ROOF", [False, True, False]))
 
     def back_to_door():
         app, page = items_page()
@@ -1161,7 +1164,7 @@ try:
         return (app.selected.item_id, on_disk.stage, device_tiles(app)[0].subtitle.value,
                 bar.content.value, bar.action)
     check("the arrow moves the device on, saves, stays on the door, offers Undo", arrow_clicked,
-          ("2", 1, "RDR-2 · In progress", "RDR-2: In progress", "Undo"))
+          ("2", 1, "RDR-2 · CFS-ROOF · In progress", "RDR-2: In progress", "Undo"))
 
     def arrow_undone():
         app, page = items_page()
@@ -1170,7 +1173,7 @@ try:
         page.dialogs[-1].on_action(None)
         return (storage.load_project("SITE", TEMP).doors["2"].devices[0].stage,
                 device_tiles(app)[0].subtitle.value)
-    check("Undo puts the device back", arrow_undone, (0, "RDR-2 · Not started"))
+    check("Undo puts the device back", arrow_undone, (0, "RDR-2 · CFS-ROOF · Not started"))
 
     def complete_arrow():
         app, page = items_page()
@@ -1360,7 +1363,7 @@ try:
     print("\n--- blank detail lines and phone dashboard cards (2026-12-13, written for you) ---")
     check("is_blank_line: nothing after the label", lambda: gui.is_blank_line("Location: "), True)
     check("is_blank_line: 'none' (any case)",
-          lambda: (gui.is_blank_line("CAD ID: none"), gui.is_blank_line("CAD ID: None")), (True, True))
+          lambda: (gui.is_blank_line("Switch: none"), gui.is_blank_line("Switch: None")), (True, True))
     check("is_blank_line: a real value", lambda: gui.is_blank_line("Location: Hall"), False)
     check("is_blank_line: a value that only CONTAINS none", lambda: gui.is_blank_line("Notes: none yet"), False)
     check("is_blank_line: a line with no label", lambda: gui.is_blank_line("hello"), False)
@@ -1370,11 +1373,10 @@ try:
         open_item(app, item_id)
         return [c.value for c in app.detail.content.controls
                 if type(c).__name__ == "Text" and isinstance(c.value, str) and ":" in c.value]
-    check("door 1 (no CAD ID): no 'CAD ID: none' line in its panel",
-          lambda: any(line.startswith("CAD ID") for line in panel_lines("1")), False)
-    check("door 2: its real CAD ID and location still show",
-          lambda: [l for l in panel_lines("2") if l.startswith(("CAD ID", "Location"))],
-          ["Location: Roof", "CAD ID: CAD-ROOF"])
+    check("camera CAM-1 (no switch): no 'Switch: ' line in its panel",
+          lambda: any(line.startswith("Switch") for line in panel_lines("CAM-1")), False)
+    check("door 2: its real location still shows",
+          lambda: [l for l in panel_lines("2") if l.startswith("Location")], ["Location: Roof"])
 
     def dashboard_cards(width):
         app, page = make_app()
@@ -1454,6 +1456,118 @@ try:
         return len(made), files, page.dialogs[-1].content.value.startswith("Backed up 2 project(s)")
     check("clicking it backs up the projects (into the TEST folder) and says so", backup_clicked,
           (1, ["ALPHA.json", "BETA.json"], True))
+
+    print("\n--- a reader added by hand brings the standard devices (2026-12-19, written for you) ---")
+
+    def reader_added():
+        app, page = alpha_app()
+        app.add_dialog(None)
+        app.add_kind = "Device"
+        for key, value in {"id": "R-9", "type": "CARD READER", "door": "2"}.items():
+            app.add_fields[key].value = value
+        app.save_new_item(None)
+        return ([d.item_id for d in app.project.doors["2"].devices],
+                page.dialogs[-1].content.value)
+    check("Add item: a card reader on door 2 -> contact, lock and REX, and a message", reader_added,
+          (["R-9", "2-DC", "2-LOCK", "2-REX"], "Also added: 2-DC, 2-LOCK, 2-REX"))
+
+    print("\n--- moving a device in the GUI (2026-12-19, written for you) ---")
+
+    def move_button(app):
+        top = app.detail.content.controls[0].controls[1].controls
+        return next((b for b in top if b.tooltip == "Move to another door"), None)
+    check("a device's panel has a Move button; a door's doesn't",
+          lambda: (lambda a: (open_item(a, "RDR-2"), move_button(a) is not None,
+                              (row_for(a, "1").on_click(None), move_button(a))[1])[1:])(items_page()[0]),
+          (True, None))
+
+    def moved_in_gui(typed):
+        app, page = items_page()
+        open_item(app, "RDR-2")
+        move_button(app).on_click(None)
+        app.move_field.value = typed
+        app.confirm_move(None)
+        on_disk = storage.load_project("SITE", TEMP)
+        return (app.selected.item_id, app.selected.door_number, page.dialogs[-1].content.value
+                if type(page.dialogs[-1]).__name__ == "SnackBar" else app.move_message.value,
+                [d.item_id for d in on_disk.doors["1"].devices])
+    check("Move to door 1: moved, saved, panel stays on the device, message", lambda: moved_in_gui("1"),
+          ("RDR-2", "1", "Moved RDR-2 to door 1 - CFS-ROOF.", ["RDR-2"]))
+    check("Move to a door that doesn't exist: the error stays in the pop-up", lambda: moved_in_gui("9")[2],
+          "no door 9")
+
+    print("\n--- dashboard: completed per week (2026-12-19, written for you) ---")
+
+    def weekly_chart():
+        app, page = make_app()
+        app.open_project("ALPHA")
+        app.project.doors["1"].history = []                # completed on the REAL today in make_app
+        models.today = lambda: date(2026, 12, 3)
+        app.project.doors["2"].set_stage("Complete")
+        models.today = lambda: date(2026, 12, 13)
+        try:
+            app.go_to(1)
+            card = shown(app)[-1].content.content
+            columns = card.controls[-1].controls
+            return (card.controls[0].value, len(columns), [c.controls[0].value for c in columns][-3:],
+                    [c.controls[2].value for c in columns][-2:])
+        finally:
+            models.today = REAL_TODAY
+    check("the last card: 8 weeks, current week on the right, counts and dates", weekly_chart,
+          ("Completed per week", 8, ["0", "1", "0"], ["30\nNov", "7\nDec"]))
+
+    print("\n--- Select mode: bulk stage changes (2026-12-19, written for you) ---")
+
+    def selecting():
+        app, page = items_page()
+        app.select_button.on_click(None)
+        return app, page
+
+    check("Select: tick boxes on the rows, the bar appears, the panel closes",
+          lambda: (lambda a: (type(a.item_list.controls[0].leading).__name__, a.bulk_bar.visible,
+                              a.select_button.content, a.detail.visible))(selecting()[0]),
+          ("Checkbox", True, "Done", False))
+
+    def ticked():
+        app, page = selecting()
+        row_for(app, "2").on_click(None)                   # a tap ticks instead of opening
+        row_for(app, "CAM-1").on_click(None)
+        row_for(app, "2").on_click(None)                   # tapped again: unticked
+        return [i.item_id for i in app.chosen], app.bulk_bar.controls[0].controls[0].value, app.selected
+    check("tapping rows ticks and unticks them; the bar counts them", ticked, (["CAM-1"], "1 selected", None))
+    check("stage buttons are greyed out until something is ticked",
+          lambda: all(b.disabled for b in selecting()[0].bulk_bar.controls[2].controls), True)
+
+    def all_shown():
+        app, page = selecting()
+        app.filter = "Door"
+        app.bulk_bar.controls[0].controls[1].on_click(None)    # Select all shown
+        return [i.item_id for i in app.chosen]
+    check("Select all shown ticks what the filter shows", all_shown, ["1", "2"])
+
+    def applied():
+        app, page = selecting()
+        row_for(app, "2").on_click(None)
+        row_for(app, "CAM-1").on_click(None)
+        complete = next(b for b in app.bulk_bar.controls[2].controls if b.content == "Complete")
+        complete.on_click(None)
+        on_disk = storage.load_project("SITE", TEMP)
+        return (on_disk.doors["2"].stage_name(), on_disk.doors["2"].devices[0].stage_name(),
+                on_disk.cameras["CAM-1"].stage_name(), app.selecting, page.dialogs[-1].content.value,
+                page.dialogs[-1].action)
+    check("a stage button: all ticked set (a door's devices too), saved, Select mode ends, Undo offered",
+          applied, ("Complete", "Complete", "Complete", False, "Set 2 items to Complete.", "Undo"))
+
+    def undone():
+        app, page = selecting()
+        row_for(app, "2").on_click(None)
+        row_for(app, "CAM-1").on_click(None)
+        next(b for b in app.bulk_bar.controls[2].controls if b.content == "Complete").on_click(None)
+        page.dialogs[-1].on_action(None)
+        on_disk = storage.load_project("SITE", TEMP)
+        return (on_disk.doors["2"].stage_name(), on_disk.doors["2"].devices[0].stage_name(),
+                on_disk.cameras["CAM-1"].stage_name())
+    check("Undo puts them all back (and saves)", undone, ("Not started", "Not started", "Not started"))
 
     print("\n--- finished parts (new project, navigation) ---")
 

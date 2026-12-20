@@ -144,6 +144,38 @@ OLD_STAGES = {"Rough-in", "Cable pulled", "Devices mounted", "Mounted", "Termina
               "Online", "Configured", "Aimed & focused", "Tested"}
 
 
+def set_stage_many(items, stage_name):
+    """(2026-12-19, Claude, at Joseph's request) Set every item in items to stage_name at
+    once, and return what's needed to UNDO it: a list of (item, old stage number), in the
+    order they were changed. To undo, put them back in REVERSE order (see undo_many).
+
+    A door takes its devices with it: setting a door to Not started, In progress or
+    Complete sets each of its devices too (so the door doesn't jump straight back when its
+    devices are re-checked). Constrained is different: one blocked door doesn't mean every
+    device on it is blocked, so only the door is set.
+    An unknown stage name -> ValueError(f"unknown stage: {stage_name}"), with nothing changed.
+    """
+    if stage_name not in STAGES:
+        raise ValueError(f"unknown stage: {stage_name}")
+    changed = []
+    for item in items:
+        # Remember the item's stage FIRST: changing a door's devices makes the door follow
+        # them (sync_with_devices), so reading it afterwards would record the new stage.
+        changed.append((item, item.stage))
+        if isinstance(item, Door) and stage_name != "Constrained":
+            for device in item.devices:
+                changed.append((device, device.stage))
+                device.set_stage(stage_name)
+        item.set_stage(stage_name)
+    return changed
+
+
+def undo_many(changed):
+    """(2026-12-19, Claude) Undo set_stage_many: put each item back, last change first."""
+    for item, old_stage in reversed(changed):
+        item.stage = old_stage
+
+
 class InstallItem:
     """Anything that gets installed and moves through stages. Door, Device and
     Camera all inherit from this, so write the shared behaviour ONCE, here.
@@ -342,7 +374,8 @@ class InstallItem:
         self.history = [list(entry) for entry in data.get("history", [])]
         # STEP 9b: put the saved history back, as a copy of each entry, like the notes.
         # - Files saved before step 9 have no "history" key: use data.get("history", [])
-        #   so they load with an empty history (the same trick as cad_id in Door.from_dict).
+        #   so they load with an empty history (the same .get() trick as "devices" in
+        #   Project.from_dict).
         # - It must come AFTER set_stage: set_stage just CHANGED the stage (from 0 to the
         #   saved one), so it logged today's date, and that entry has to be replaced.
 
@@ -366,18 +399,13 @@ class InstallItem:
 class Door(InstallItem):
     """A door. It has its own stages, and a list of the devices on it.
         door = Door("162.1.2", location="Level 1 - Sector A")
-        door.cad_id             -> ""        (STEP 7: optional, its ID in the CAD drawings)
         door.devices            -> []
         door.add_device(Device("050", "CARD READER"))     # also links the device to this door
         len(door.devices)       -> 1
     Hint: Door needs its own __init__ for `devices`. Remember super().
 
-    STEP 7: the CAD ID
-        door = Door("260.3", "Level 2", cad_id="PHX53-CFS11X-303")
-        door.cad_id             -> "PHX53-CFS11X-303"
-        door.name               -> "260.3 - PHX53-CFS11X-303"
-        Door("260.4").name      -> "260.4"                  (no CAD ID: just the number)
-        door.matches("cfs11x")  -> True                     (search looks in the CAD ID too)
+    (Step 7 gave doors a CAD ID. Removed 2026-12-19 at Joseph's request: the reader label
+    names a door instead. Old files that saved a "cad_id" still load; it's just ignored.)
 
     READER LABELS (added by Claude, 2026-12-13)
         In the riser schedule a card reader's row has the door type and device ID, e.g.
@@ -385,7 +413,7 @@ class Door(InstallItem):
         A door is named after its card reader's label when it has one:
             door 131.2 with a CARD READER labelled CFS31X-152   -> "131.2 - CFS31X-152"
         No card reader with a label -> any device's label (e.g. an iris-only door),
-        then the CAD ID, then just the number.
+        else just the number.
 
     DOOR STAGE FOLLOWS ITS DEVICES (added by Claude, 2026-12-13, at Joseph's request)
         Whenever one of its devices changes stage (or one is added or removed: see
@@ -400,23 +428,20 @@ class Door(InstallItem):
 
     STAGES = DOOR_STAGES
 
-    def __init__(self, door_number, location="", cad_id=""):
+    def __init__(self, door_number, location=""):
         super().__init__(door_number)
         self.location = location
         self.devices = []
-        self.cad_id = cad_id          # its ID in the CAD drawings ("" if not known yet)
 
     @property
     def name(self):
         """f"{number} - {reader label}" if one of its devices has a label (see READER LABELS),
-        else f"{number} - {cad_id}" if it has a CAD ID, otherwise just the number.
-        Worked out every time, so it follows a renamed door or a label/CAD ID added later.
+        otherwise just the number. Worked out every time, so it follows a renamed door or a
+        label added later.
         """
         label = self.reader_label()
         if label:
             return f"{self.item_id} - {label}"
-        if self.cad_id:
-            return f"{self.item_id} - {self.cad_id}"
         return self.item_id
 
     def reader_label(self):
@@ -429,10 +454,6 @@ class Door(InstallItem):
         # No card reader with a label: the first labelled device (e.g. an iris reader), or "".
         # "a if condition else b" is a one-line if/else that gives a value.
         return labelled[0].label if labelled else ""
-
-    def matches(self, text):
-        """Everything the parent's matches checks (super()), OR text is in the CAD ID."""
-        return super().matches(text) or text.lower() in self.cad_id.lower()
 
     def add_device(self, device):
         self.devices.append(device)
@@ -472,7 +493,6 @@ class Door(InstallItem):
         Hint: start from super().to_dict(), add the key, return it.
         """
         data = super().to_dict()
-        data["cad_id"] = self.cad_id
         data["devices"] = [device.to_dict() for device in self.devices]
         return data
 
@@ -483,8 +503,8 @@ class Door(InstallItem):
         make the door, restore its progress, rebuild each device with
         Device.from_dict(...) and add it, then return the door.
         """
-        # Files saved before step 7 have no "cad_id", so .get() falls back to ""
-        door = cls(data["item_id"], data["location"], data.get("cad_id", ""))
+        # (A "cad_id" saved by older versions is simply not read: CAD IDs were removed.)
+        door = cls(data["item_id"], data["location"])
         door.restore_progress(data)
         # rebuild devices
         for device_data in data["devices"]:
@@ -494,11 +514,9 @@ class Door(InstallItem):
     def details(self):
         """InstallItem's lines, plus one more:  "Devices: CR-101, DC-101"
         or "Devices: none" if the door has no devices.
-        Step 7: a "CAD ID: ..." line ("CAD ID: none" if blank) comes before the Devices line.
         Hint: ", ".join(list_of_strings) glues strings together with ", " between them.
         """
         lines = super().details()
-        lines.append(f"CAD ID: {self.cad_id or 'none'}")    # "" or "none" -> "none"
         ids = [device.item_id for device in self.devices]
         if ids:
             lines.append(f"Devices: {', '.join(ids)}")
@@ -601,15 +619,16 @@ class Device(InstallItem):
 
     def details(self):
         """InstallItem's lines, plus:  "Device type: Card reader"  and  "Door: D101".
-        Step 7: shows the door's NAME, so you see its CAD ID too: "Door: 260.3 - PHX53-CFS11X-303".
-        A loose device has no door: "Door: " with nothing after it.
+        It shows the door's NAME: "Door: 131.2 - CFS31X-152".
+        (2026-12-19, Claude) A loose device has no door, so no "Door:" line at all (it used to
+        show "Door: " with nothing after it).
         """
         lines = super().details()
         lines.append(f"Device type: {self.device_type}")
         if self.label:
             lines.append(f"Label: {self.label}")
-        door_name = self.door.name if self.door is not None else ""
-        lines.append(f"Door: {door_name}")
+        if self.door is not None:
+            lines.append(f"Door: {self.door.name}")
         return lines
 
 
@@ -718,14 +737,57 @@ class Project:
             raise ValueError(f"no camera {camera_id}")
         del self.cameras[camera_id]
 
+    # ---------- device IDs are unique across the WHOLE project ----------
+    # (2026-12-19, Claude, at Joseph's request.) Before, add_device and rename_device only
+    # looked in self.devices (the LOOSE devices), and Door.add_device checks nothing, so
+    # the terminal app could give a device on door 101 the same ID as one on door 102.
+    # Now every check asks device_ids(), which includes the devices on doors.
+    # Door.add_device itself still doesn't check (it can't: a door doesn't know its
+    # project). Loading and the importer use it directly; they check IDs their own way.
+
+    def device_ids(self):
+        """Every device ID in the project, loose AND on doors, as a set:
+            {"DB-01", "CR-101", "DC-101"}
+        A set (curly brackets, no colons) because the only question asked of it is
+        "is this ID in it?", which a set answers instantly."""
+        ids = set(self.devices)                       # the loose ones (a dict's keys)
+        for door in self.doors.values():
+            ids.update(device.item_id for device in door.devices)   # .update adds many at once
+        return ids
+
+    def find_device(self, device_id):
+        """(Claude) The device with this ID, loose or on a door, or None."""
+        if device_id in self.devices:
+            return self.devices[device_id]
+        for door in self.doors.values():
+            for device in door.devices:
+                if device.item_id == device_id:
+                    return device
+        return None
+
     def add_device(self, device):
         """STEP 6. Add a LOOSE device (not on a door) to self.devices.
         Taken ID -> raise ValueError(f"device {device.item_id} already exists").
         Hint: copy add_camera's pattern.
+        (2026-12-19, Claude) "Taken" now includes devices on doors (device_ids).
         """
-        if device.item_id in self.devices:
+        if device.item_id in self.device_ids():
             raise ValueError(f"device {device.item_id} already exists")
         self.devices[device.item_id] = device
+
+    def add_door_device(self, door_number, device):
+        """(2026-12-19, Claude) Put a device on a door, the safe way: what main.py and gui.py
+        use to add one. (Door.add_device alone doesn't check the ID.)
+            - no such door  -> raise ValueError(f"no door {door_number}")
+            - ID taken      -> raise ValueError(f"device {device.item_id} already exists")
+        Then the door's stage follows its new device (sync_with_devices)."""
+        if door_number not in self.doors:
+            raise ValueError(f"no door {door_number}")
+        if device.item_id in self.device_ids():
+            raise ValueError(f"device {device.item_id} already exists")
+        door = self.doors[door_number]
+        door.add_device(device)
+        door.sync_with_devices()
 
     def delete_device(self, device_id):
         """STEP 6. Remove a loose device. Missing -> raise ValueError(f"no device {device_id}")."""
@@ -733,18 +795,57 @@ class Project:
             raise ValueError(f"no device {device_id}")
         del self.devices[device_id]
 
+    def move_device(self, device_id, door_number):
+        """(2026-12-19, Claude, at Joseph's request) Move a device to another door, or off its
+        door (door_number "") to make it loose. Returns the device.
+            - no such device         -> raise ValueError(f"no device {device_id}")
+            - no such door           -> raise ValueError(f"no door {door_number}")
+            - it's already there     -> raise ValueError(f"{device_id} is already on door {n}")
+                                        (or "... is already loose")
+        Its ID, stage, notes and history go with it. Both doors re-check their stages.
+        A device made loose keeps the location it had: its old door's location.
+        """
+        device = self.find_device(device_id)
+        if device is None:
+            raise ValueError(f"no device {device_id}")
+        if door_number and door_number not in self.doors:
+            raise ValueError(f"no door {door_number}")
+        if door_number == device.door_number:          # "" == "" for a loose device too
+            where = f"on door {door_number}" if door_number else "loose"
+            raise ValueError(f"{device_id} is already {where}")
+        # 1. Take it out of wherever it is now. (Read the location FIRST: once it's off its
+        #    door, device.location would give its own, empty, loose location instead.)
+        old_location = device.location
+        if device.door is not None:
+            device.door.remove_device(device)          # also re-checks the old door's stage
+        else:
+            del self.devices[device_id]
+        # 2. Put it in its new place.
+        if door_number:
+            self.doors[door_number].add_device(device)
+            self.doors[door_number].sync_with_devices()
+        else:
+            device.location = old_location             # loose now: it keeps where it was
+            self.devices[device_id] = device
+        return device
+
     def rename_device(self, old_id, new_id):
         """STEP 6. Same as rename_camera, for loose devices.
         - No device old_id   -> raise ValueError(f"no device {old_id}")
         - new_id is taken    -> raise ValueError(f"device {new_id} already exists")
+        (2026-12-19, Claude) Now for ANY device, loose or on a door, and "taken" means
+        anywhere in the project. A door's devices are a list, not a dict keyed by ID, so a
+        door device only needs its item_id changed.
         """
-        if old_id not in self.devices:
+        device = self.find_device(old_id)
+        if device is None:
             raise ValueError(f"no device {old_id}")
-        if new_id in self.devices:
+        if new_id in self.device_ids():
             raise ValueError(f"device {new_id} already exists")
-        device = self.devices.pop(old_id)
+        if old_id in self.devices:                    # loose: move it to its new key
+            del self.devices[old_id]
+            self.devices[new_id] = device
         device.item_id = new_id
-        self.devices[device.item_id] = device
 
     def rename_door(self, old_number, new_number):
         """Change a door's number. Its devices must follow it.
