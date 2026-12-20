@@ -1,0 +1,32 @@
+# ProXgress web server, started automatically when the Pi boots.
+#
+# Install (once):
+#   sudo cp proxgress.service /etc/systemd/system/
+#   sudo systemctl enable --now proxgress
+#
+# Day to day:
+#   systemctl status proxgress          is it running?
+#   sudo systemctl restart proxgress    after code changes
+#   sudo systemctl stop proxgress       stop until next boot
+#   sudo systemctl disable --now proxgress   turn auto-start off
+#   journalctl -u proxgress -e          its messages and errors
+#
+# Home network only: never port-forward this (plain http).
+# Don't run the desktop app or the terminal app while this is running:
+# the web version keeps projects in memory and would overwrite their edits.
+
+[Unit]
+Description=ProXgress web server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=senpai
+WorkingDirectory=/home/senpai/Desktop/ProXgress
+Environment=FLET_WEB_PATH=/home/senpai/.local/share/flet-web-1.1.4
+ExecStart=/home/senpai/Desktop/ProXgress/.venv/bin/flet run --web --host * --port 8550 gui.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,145 @@
+===============================================================================
+                     ProXgress web server: how to use it
+===============================================================================
+Written 2026-12-19. The web server lets phones on your home Wi-Fi use
+ProXgress in their browser. It now starts by itself when the Pi boots.
+
+
+1. OPENING IT ON A PHONE
+-------------------------------------------------------------------------------
+  - Connect the phone to the same Wi-Fi as the Pi.
+  - In the phone's browser go to:   http://192.168.0.203:8550
+    (If that stops working, the Pi's address may have changed. On the Pi,
+    run  hostname -I  and use the first number it shows.)
+  - Sign in with your name and password.
+  - Tip: use "Add to Home screen" in the browser menu to get an icon.
+
+  It does NOT work away from home. It's plain http (not encrypted), so never
+  open port 8550 on the router.
+
+
+2. ACCOUNTS
+-------------------------------------------------------------------------------
+  Run these on the Pi, in the project folder (cd ~/Desktop/ProXgress):
+
+    .venv/bin/python -m proxgress.users add NAME            new admin
+    .venv/bin/python -m proxgress.users add NAME --crew     new crew member
+    .venv/bin/python -m proxgress.users password NAME       change password
+    .venv/bin/python -m proxgress.users remove NAME         delete account
+    .venv/bin/python -m proxgress.users list                show accounts
+
+  - Passwords: at least 8 characters, typed twice.
+  - Crew can't create or delete projects. Everything else works.
+  - 5 wrong passwords in a row lock that name for 5 minutes.
+  - Accounts take effect straight away. No restart needed.
+  - Accounts are kept in data/users.json (only scrambled hashes, never the
+    passwords themselves).
+
+
+3. STARTING AT BOOT (what changed on 2026-12-19)
+-------------------------------------------------------------------------------
+  Before: you started the server yourself with a long command in a
+  terminal, and it stopped when the terminal closed or the Pi restarted.
+
+  Now: a systemd service starts it whenever the Pi boots, and starts it
+  again 5 seconds after a crash. You don't need a terminal open.
+
+  Files involved:
+    ~/Desktop/ProXgress/proxgress.service      the service file (in the
+                                               project, so it's in git)
+    /etc/systemd/system/proxgress.service      the installed copy that the
+                                               Pi actually uses
+
+  How it was installed (done once, already finished):
+    sudo cp proxgress.service /etc/systemd/system/
+    sudo systemctl enable --now proxgress
+
+  What the service runs (the same command you used to type):
+    .venv/bin/flet run --web --host * --port 8550 gui.py
+  It runs as your user (senpai), from the project folder.
+
+  Also updated: PROXGRESS_INFO.txt (sections 2, 3, 11 and 14).
+
+
+4. EVERYDAY COMMANDS
+-------------------------------------------------------------------------------
+    systemctl status proxgress              is it running? ("active (running)")
+    sudo systemctl restart proxgress        restart it
+    sudo systemctl stop proxgress           stop it (it starts again at boot)
+    sudo systemctl start proxgress          start it again after a stop
+    sudo systemctl disable --now proxgress  stop it AND turn off auto-start
+    sudo systemctl enable --now proxgress   turn auto-start back on
+    journalctl -u proxgress -e              its messages and errors
+
+  Don't stop it with  pkill -f "flet run"  or Ctrl+C any more. pkill leaves
+  the app running and holding port 8550. Always use systemctl.
+
+
+5. WHEN TO RESTART IT
+-------------------------------------------------------------------------------
+  Run  sudo systemctl restart proxgress  after:
+    - changing the code (git pull, edits, new features)
+    - restoring a backup or copying project files into data/ by hand
+
+  The web server keeps each project in memory and only reads the files
+  again when it restarts.
+
+
+6. RULES
+-------------------------------------------------------------------------------
+  - Don't use the desktop app (gui.py) or the terminal app (main.py) while
+    the service is running. The next save from a phone would overwrite
+    their changes. If you need them, stop the service first, then start
+    it again afterwards.
+  - Don't start the server by hand while the service is running. Port 8550
+    would already be in use, so the second copy fails.
+    To test by hand: sudo systemctl stop proxgress, run your command, press
+    Ctrl+C when done, then sudo systemctl start proxgress.
+  - Home network only. Never port-forward. The data describes client
+    security systems.
+  - Exports and weekly reports made from a phone are saved on the Pi, not
+    on the phone. The Browse button can't pick a phone file: type the path
+    of a PDF that's on the Pi.
+
+
+7. CHANGING THE SERVICE FILE
+-------------------------------------------------------------------------------
+  If you edit proxgress.service in the project folder, install it again:
+    sudo cp proxgress.service /etc/systemd/system/
+    sudo systemctl daemon-reload
+    sudo systemctl restart proxgress
+
+
+8. IF IT DOESN'T WORK
+-------------------------------------------------------------------------------
+  Page won't load on the phone:
+    1. Is the phone on the home Wi-Fi (not mobile data)?
+    2. systemctl status proxgress: does it say active (running)?
+    3. hostname -I: has the Pi's address changed?
+    4. journalctl -u proxgress -e: read the last error.
+
+  Status says "failed" or keeps restarting:
+    journalctl -u proxgress -e shows why. A common cause is a mistake in
+    the code: fix it, then sudo systemctl restart proxgress.
+
+  "Address already in use" in the log:
+    Something else is using port 8550, usually a copy started by hand.
+    Find it with:  ss -ltnp | grep 8550   then stop that process.
+
+  Sign-in says the name is locked:
+    Wait 5 minutes, or restart the service to clear it.
+
+
+9. STILL TO DO
+-------------------------------------------------------------------------------
+  - Reboot test: sudo reboot, then open the page on the phone without
+    touching a terminal. Not done yet.
+  - IPv6: the Pi has a public IPv6 address, and the server also listens on
+    IPv6. Most home routers block incoming IPv6 connections, but if yours
+    doesn't, the app could be reachable from the internet. To make it
+    listen on IPv4 only (phones use 192.168.0.203 anyway): in
+    proxgress.service change  --host *  to  --host 0.0.0.0  and then follow
+    section 7. Not decided yet.
+  - Using it on site (away from home Wi-Fi) safely needs a private VPN such
+    as Tailscale. Not set up.
+===============================================================================
