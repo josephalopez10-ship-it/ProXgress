@@ -2,3 +2,4 @@
 rich>=13
 pdfplumber>=0.11
 flet[all]==1.1.4
+openpyxl>=3.1   # the Excel report (2026-12-19)

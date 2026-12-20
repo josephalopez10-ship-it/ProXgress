@@ -515,16 +515,16 @@ def show_report(project):
 
 
 def export_report(project):
-    """Export every item to a CSV file in reports.EXPORT_DIR. Return False (the project didn't change).
+    """Export every item to an Excel report (.xlsx; was CSV until 2026-12-19) in reports.EXPORT_DIR. Return False (the project didn't change).
 
     1. Guard: no items -> print "Nothing to export yet." and return False.
     2. Ask f"File name (Enter for {project.name}): ". Strip it. Blank -> use project.name.
-       If it doesn't end with ".csv", add ".csv" to the end.
+       If it doesn't end with ".xlsx", add ".xlsx" to the end.
     3. Make the folder:  reports.EXPORT_DIR.mkdir(parents=True, exist_ok=True)
        (parents=True also makes data/ if it's missing.) Then  path = reports.EXPORT_DIR / name
     4. If path.exists(): ask f"{path.name} already exists. Type yes to replace it: "
        Anything but yes -> print "Cancelled." and return False.
-    5. count = reports.export_csv(project.all_items(), path)
+    5. count = reports.export_xlsx(project.all_items(), path, project.name)
        Print f"[green]Exported {count} items to {path}[/green]" and return False.
     """
     items = project.all_items()
@@ -532,8 +532,11 @@ def export_report(project):
         console.print("Nothing to export yet.")
         return False
     name = input(f"File name (Enter for {project.name}): ").strip() or project.name
-    if not name.endswith(".csv"):
-        name = f"{name}.csv"
+    # (2026-12-19, Claude) The report is an Excel file now (coloured stage cells): .xlsx,
+    # and an old ".csv" typed out of habit is swapped for it.
+    name = name.removesuffix(".csv")
+    if not name.endswith(".xlsx"):
+        name = f"{name}.xlsx"
     reports.EXPORT_DIR.mkdir(parents=True, exist_ok=True)
     path = reports.EXPORT_DIR/name
     if path.exists():
@@ -541,7 +544,7 @@ def export_report(project):
         if replace.lower() != "yes":
             console.print("Cancelled.")
             return False
-    count = reports.export_csv(items, path)
+    count = reports.export_xlsx(items, path, project.name)
     console.print(f"[green] Exported {count} items to {path}[/green]")
     return False
 
@@ -629,7 +632,7 @@ ACTIONS = {
 
 MENU = ("[bright_red]1[/bright_red]) Show items  [bright_red]2[/bright_red]) Add door  [bright_red]3[/bright_red]) Add device  [bright_red]4[/bright_red]) Add camera  [bright_red]5[/bright_red]) Advance stage  [bright_red]6[/bright_red]) Set stage\n"
         "[bright_red]7[/bright_red]) Add note  [bright_red]8[/bright_red]) Search  [bright_red]9[/bright_red]) Delete item  [bright_red]10[/bright_red]) View item  [bright_red]11[/bright_red]) Edit item  [bright_red]12[/bright_red]) Import PDF\n"
-        "[bright_red]13[/bright_red]) Report  [bright_red]14[/bright_red]) Export CSV  [bright_red]15[/bright_red]) Move device\n"
+        "[bright_red]13[/bright_red]) Report  [bright_red]14[/bright_red]) Export report  [bright_red]15[/bright_red]) Move device\n"
         "[bright_red]16[/bright_red]) Set stage for many  b) Back")
 
 

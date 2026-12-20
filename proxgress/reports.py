@@ -45,9 +45,13 @@ CONFIDENTIAL: exports of real jobs go in data/exports/, which git ignores. Don't
 import csv
 from datetime import timedelta   # step 9d uses it
 
+from openpyxl import Workbook                       # the Excel report (2026-12-19)
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 from rich.table import Table
 
-from proxgress.models import Camera, Device, Door
+from proxgress.models import Camera, Device, Door, today
+from proxgress.theme import CHARCOAL, IN_PROGRESS, INK, STAGE_COLORS
 from proxgress.storage import DATA_DIR
 from proxgress.ui import item_kind
 
@@ -251,3 +255,170 @@ def stages_table(items, kind):
     for stage, count in counts.items():
         table.add_row(stage, str(count))
     return table
+
+# ---------------------------------------------------------------------------------------
+# THE EXCEL REPORT (2026-12-19, Claude, at Joseph's request)
+#
+# A CSV file is plain text: it can't hold colours. So Export now writes an Excel file
+# (.xlsx) with the openpyxl package. Excel, LibreOffice and Google Sheets all open it.
+#
+#     Summary   the project, the date, progress per type, and how many of each stage
+#     Doors     Door | Reader label | Location | Devices | Stage | Completed on | Notes
+#     Devices   Door | Device | Type | Label | Location | Stage | Completed on | Notes
+#     Cameras   Camera | Code | Location | Switch | Mount height | Stage | Completed on | Notes
+#
+# Easier to read than the CSV: one tab per kind with only the columns that kind uses, the
+# Stage CELL filled with the app's stage colour, a dark header row that stays put while you
+# scroll (freeze panes), a filter arrow on every header, columns sized to fit, light stripes
+# on every other row, and printing set to landscape, one page wide.
+# The panel board is left out of alarm device IDs: "LNL-1100-1/017" shows as "017" (the
+# Door column says where it is). Inside the app the full ID stays, so IDs stay unique.
+#
+# openpyxl words: a Workbook is the file, a worksheet (ws) is one tab, ws.append(list) adds a
+# row under the last one, and ws.cell(row, column) is one cell (both counted from 1).
+# A cell's .fill is its background, .font its text style, .alignment where the text sits.
+# ---------------------------------------------------------------------------------------
+
+HEADER_FILL = PatternFill("solid", fgColor=INK.lstrip("#"))   # openpyxl wants "121315", no #
+HEADER_FONT = Font(bold=True, color="FFFFFF")
+STRIPE_FILL = PatternFill("solid", fgColor="F2F3F5")           # every other row, very light grey
+THIN = Side(style="thin", color="D0D3D8")
+BOX = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+
+
+def report_device_id(device):
+    """The device ID for the report, without the panel board in front:
+        "LNL-1100-1/017" -> "017"        "RDR-2" -> "RDR-2" (no / in it: unchanged)
+    split("/") cuts at every /, and [-1] is the last piece."""
+    return device.item_id.split("/")[-1]
+
+
+def stage_fill(stage):
+    """The background for a Stage cell: the same colour the app uses for that stage."""
+    return PatternFill("solid", fgColor=STAGE_COLORS[stage].lstrip("#"))
+
+
+def stage_font(stage):
+    """White text reads well on green, grey and purple; on amber dark text is easier."""
+    return Font(bold=True, color="121315" if STAGE_COLORS[stage] == IN_PROGRESS else "FFFFFF")
+
+
+def date_text(item):
+    done_on = item.completed_on()
+    return done_on.isoformat() if done_on is not None else ""
+
+
+def door_rows(items):
+    return [[door.item_id, door.reader_label(), door.location, len(door.devices),
+             door.stage_name(), date_text(door), " | ".join(door.notes)]
+            for door in items_of_kind(items, "Door")]
+
+
+def device_rows(items):
+    return [[device.door_number, report_device_id(device), device.device_type, device.label,
+             device.location, device.stage_name(), date_text(device), " | ".join(device.notes)]
+            for device in items_of_kind(items, "Device")]
+
+
+def camera_rows(items):
+    return [[camera.name, camera.camera_type, camera.location, camera.switch, camera.mount_height,
+             camera.stage_name(), date_text(camera), " | ".join(camera.notes)]
+            for camera in items_of_kind(items, "Camera")]
+
+
+SHEETS = [  # (tab name, header, function that makes the rows)
+    ("Doors", ["Door", "Reader label", "Location", "Devices", "Stage", "Completed on", "Notes"], door_rows),
+    ("Devices", ["Door", "Device", "Type", "Label", "Location", "Stage", "Completed on", "Notes"], device_rows),
+    ("Cameras", ["Camera", "Code", "Location", "Switch", "Mount height", "Stage", "Completed on", "Notes"],
+     camera_rows),
+]
+
+
+def style_header(ws, row, columns):
+    for col in range(1, columns + 1):
+        cell = ws.cell(row, col)
+        cell.fill, cell.font, cell.border = HEADER_FILL, HEADER_FONT, BOX
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+
+
+def fit_columns(ws, widest=45):
+    """Make each column as wide as its longest value (but no wider than `widest`)."""
+    for col_cells in ws.columns:
+        longest = max(len(str(cell.value)) if cell.value is not None else 0 for cell in col_cells)
+        ws.column_dimensions[get_column_letter(col_cells[0].column)].width = min(longest + 3, widest)
+
+
+def set_printing(ws):
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0    # 1 page wide, as long as needed
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.print_title_rows = "1:1"                                   # the header on every page
+
+
+def fill_item_sheet(ws, header, rows):
+    """One tab of items: header, rows, stripes, coloured Stage cells, frozen header, filters."""
+    ws.append(header)
+    style_header(ws, 1, len(header))
+    stage_col = header.index("Stage") + 1                         # +1: openpyxl counts from 1
+    notes_col = header.index("Notes") + 1
+    for number, values in enumerate(rows, start=2):
+        ws.append(values)
+        for col in range(1, len(header) + 1):
+            cell = ws.cell(number, col)
+            cell.border = BOX
+            cell.alignment = Alignment(vertical="top", wrap_text=(col == notes_col))
+            if number % 2 == 1:                                   # every other row
+                cell.fill = STRIPE_FILL
+        stage = ws.cell(number, stage_col)
+        stage.fill, stage.font = stage_fill(stage.value), stage_font(stage.value)
+        stage.alignment = Alignment(horizontal="center", vertical="top")
+    fit_columns(ws)
+    ws.column_dimensions[get_column_letter(stage_col)].width = 15
+    ws.freeze_panes = "A2"                                        # row 1 stays while you scroll
+    ws.auto_filter.ref = ws.dimensions                            # filter arrows on the header
+    set_printing(ws)
+
+
+def fill_summary(ws, items, title):
+    ws.append([title])
+    ws["A1"].font = Font(bold=True, size=16)
+    ws.append([f"Progress report, {today():%a %d %b %Y}"])
+    ws["A2"].font = Font(italic=True, color=CHARCOAL.lstrip("#"))
+    ws.append([])
+
+    ws.append(["Type", "Complete", "Total", "Percent"])
+    style_header(ws, ws.max_row, 4)
+    for kind, done, total, percent in kind_progress(items):
+        ws.append([kind + "s", done, total, percent / 100])        # 0.5 shows as 50% below
+        row = ws.max_row
+        ws.cell(row, 4).number_format = "0%"
+        for col in range(1, 5):
+            ws.cell(row, col).border = BOX
+    ws.append([])
+
+    kinds = list(KINDS)                                           # Door, Device, Camera
+    ws.append(["Stage"] + [kind + "s" for kind in kinds])
+    style_header(ws, ws.max_row, len(kinds) + 1)
+    counts = {kind: stage_counts(items_of_kind(items, kind), KINDS[kind].STAGES) for kind in kinds}
+    for stage in KINDS["Door"].STAGES:
+        ws.append([stage] + [counts[kind].get(stage, 0) for kind in kinds])
+        row = ws.max_row
+        for col in range(1, len(kinds) + 2):
+            ws.cell(row, col).border = BOX
+        ws.cell(row, 1).fill, ws.cell(row, 1).font = stage_fill(stage), stage_font(stage)
+    for letter, width in zip("ABCD", [18, 12, 12, 12]):
+        ws.column_dimensions[letter].width = width
+
+
+def export_xlsx(items, path, title="ProXgress"):
+    """Write the Excel report (see THE EXCEL REPORT above) to path. Return how many items.
+    A tab is only made for a kind the project has (a cameras-only job gets no Doors tab)."""
+    wb = Workbook()
+    fill_summary(wb.active, items, title)
+    wb.active.title = "Summary"
+    for name, header, make_rows in SHEETS:
+        rows = make_rows(items)
+        if rows:
+            fill_item_sheet(wb.create_sheet(name), header, rows)
+    wb.save(path)
+    return len(items)

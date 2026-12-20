@@ -142,12 +142,12 @@ IMPORTING A PDF (step 8e)
     function: it doesn't need to know it runs in a thread.
 
 EXPORTING A CSV (step 8f)
-    The same job as the terminal's "14 Export CSV" (main.py's export_report), in a pop-up:
+    The same job as the terminal's "14 Export report" (main.py's export_report), in a pop-up:
 
-        Dashboard: [Export CSV]   (greyed out while the project has no items)
+        Dashboard: [Export report]   (greyed out while the project has no items)
             -> pop-up: file name (the project's name to start with) + [Export]
-            -> save_export writes every item to data/exports/<name>.csv with
-               reports.export_csv, closes the pop-up and says where the file went
+            -> save_export writes every item to data/exports/<name>.xlsx with
+               reports.export_xlsx (an Excel file since 2026-12-19; was CSV), closes the pop-up and says where the file went
 
     NEW IDEA: asking "are you sure?" with the SAME button. The terminal asked a second
     question ("Type yes to replace it"). A pop-up can't wait for an answer like input()
@@ -330,19 +330,24 @@ def added_total(report):
 
 
 def export_file_name(text, project_name):
-    """STEP 8f. Turn what's typed in the File name box into the name of the CSV file:
+    """STEP 8f. Turn what's typed in the File name box into the name of the report file:
 
-        export_file_name("", "ALPHA")            -> "ALPHA.csv"     (blank: the project's name)
-        export_file_name("   ", "ALPHA")         -> "ALPHA.csv"     (only spaces counts as blank)
-        export_file_name(" week1 ", "ALPHA")     -> "week1.csv"     (spaces trimmed, .csv added)
-        export_file_name("week2.csv", "ALPHA")   -> "week2.csv"     (not .csv.csv)
+        export_file_name("", "ALPHA")            -> "ALPHA.xlsx"    (blank: the project's name)
+        export_file_name("   ", "ALPHA")         -> "ALPHA.xlsx"    (only spaces counts as blank)
+        export_file_name(" week1 ", "ALPHA")     -> "week1.xlsx"    (spaces trimmed, .xlsx added)
+        export_file_name("week2.xlsx", "ALPHA")  -> "week2.xlsx"    (not .xlsx.xlsx)
+        export_file_name("week3.csv", "ALPHA")   -> "week3.xlsx"    (an old habit: .csv swapped)
+
+    (2026-12-19, Claude, at Joseph's request: the report is now an Excel file with coloured
+    stage cells, so ".csv" became ".xlsx". removesuffix(".csv") takes ".csv" off the end if
+    it's there, and does nothing if it isn't.)
 
     This is step 2 of main.py's export_report, without the input(): the text comes in as
     a parameter instead, and the name goes back with return instead of into a variable.
     """
-    name = text.strip() or project_name
-    if not name.endswith(".csv"):
-        name = f"{name}.csv"
+    name = (text.strip() or project_name).removesuffix(".csv")
+    if not name.endswith(".xlsx"):
+        name = f"{name}.xlsx"
     return name
 
 
@@ -371,12 +376,13 @@ class ProXgressApp:
         page.title = "ProXgress"
         page.theme = theme.light_theme()
         page.dark_theme = theme.dark_theme()
-        page.theme_mode = ft.ThemeMode.LIGHT
+        page.theme_mode = ft.ThemeMode.DARK   # (2026-12-19, at Joseph's request) dark to start with
         page.padding = 0            # no gap round the window's edge: the menu touches the side
 
         # The moon/sun button. Kept on self so toggle_theme can change its icon later.
         # on_click=self.toggle_theme (no brackets): "call this method when it's clicked".
-        self.theme_button = ft.IconButton(icon=ft.Icons.DARK_MODE, tooltip="Dark mode",
+        # It shows what a click switches TO: the app starts dark, so the sun (light mode).
+        self.theme_button = ft.IconButton(icon=ft.Icons.LIGHT_MODE, tooltip="Light mode",
                                           on_click=self.toggle_theme)
         # The side menu. selected_index is which entry is highlighted (0 = Projects).
         # destinations = its entries; leading = what's above them (the logo); trailing = below them.
@@ -651,7 +657,7 @@ class ProXgressApp:
             ft.Row([ft.Text(self.project.name, size=28, weight=ft.FontWeight.BOLD),
                     ft.Row([ft.OutlinedButton("Import PDF", icon=ft.Icons.UPLOAD_FILE,
                                               on_click=self.import_dialog),
-                            ft.OutlinedButton("Export CSV", icon=ft.Icons.SAVE_ALT,
+                            ft.OutlinedButton("Export report", icon=ft.Icons.SAVE_ALT,
                                               on_click=self.export_dialog, disabled=not items)],
                            wrap=True)],
                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True),
@@ -1505,18 +1511,19 @@ class ProXgressApp:
 
     # ---------- Export to CSV (step 8f) ----------
     def export_dialog(self, e):
-        """The Export CSV button's handler: open the pop-up that asks for a file name."""
+        """The Export report button's handler: open the pop-up that asks for a file name."""
         self.replace_ok = False
-        self.export_field = ft.TextField(label="File name", value=self.project.name, suffix=".csv",
+        self.export_field = ft.TextField(label="File name", value=self.project.name, suffix=".xlsx",
                                          autofocus=True, on_change=self.export_name_changed,
                                          on_submit=self.save_export)   # Enter = click Export
         self.export_message = ft.Text()        # the "already exists" warning goes here
         self.export_button = ft.FilledButton("Export", icon=ft.Icons.SAVE_ALT, on_click=self.save_export)
         count = len(self.project.all_items())
         self.page.show_dialog(ft.AlertDialog(
-            title=ft.Text("Export to CSV"),
+            title=ft.Text("Export report"),
             content=ft.Column([
-                ft.Text(f"All {count} items go into a spreadsheet file (CSV) in {reports.EXPORT_DIR}."),
+                ft.Text(f"All {count} items go into an Excel report in {reports.EXPORT_DIR}: a summary, "
+                        "then a tab each for doors, devices and cameras, stages in colour."),
                 ft.Text("It's client data: keep it to the job, like the drawings.", size=12, italic=True),
                 self.export_field,
                 self.export_message,
@@ -1553,7 +1560,7 @@ class ProXgressApp:
             3. The "are you sure?" (see EXPORTING A CSV at the top of the file):
                   if the path exists AND self.replace_ok is False:
                       self.ask_replace(path), then return (don't write anything yet)
-            4. count = reports.export_csv(self.project.all_items(), path)
+            4. count = reports.export_xlsx(self.project.all_items(), path, self.project.name)   (was export_csv)
             5. self.page.pop_dialog()            (close the pop-up)
             6. self.page.show_dialog(ft.SnackBar(ft.Text(f"Exported {count} items to {path}")))
 
@@ -1566,7 +1573,7 @@ class ProXgressApp:
         if path.exists() and not self.replace_ok:
             self.ask_replace(path)
             return
-        count = reports.export_csv(self.project.all_items(), path)
+        count = reports.export_xlsx(self.project.all_items(), path, self.project.name)
         self.page.pop_dialog()
         self.page.show_dialog(ft.SnackBar(ft.Text(f"Exported {count} items to {path}")))
 

@@ -12,13 +12,14 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
+from openpyxl import load_workbook
 from rich.console import Console
 from rich.table import Table
 
 import main
-from proxgress import models, reports
+from proxgress import models, reports, theme
 REAL_TODAY = models.today
-from proxgress.models import CAMERA_STAGES, DEVICE_STAGES, DOOR_STAGES, Camera, Device, Door, Project
+from proxgress.models import CAMERA_STAGES, DEVICE_STAGES, DOOR_STAGES, Camera, Device, Door, Project, today
 
 
 def check(name, get_result, expected):
@@ -92,6 +93,12 @@ def run(action, project, answers):
 def read_csv(path):
     with open(path, newline="") as f:
         return list(csv.reader(f))
+
+
+def read_xlsx(path):
+    """(2026-12-19) The Excel report as {tab name: [row, row, ...]}, each row a list of values."""
+    book = load_workbook(path)
+    return {ws.title: [list(row) for row in ws.iter_rows(values_only=True)] for ws in book}
 
 
 TEMP = Path(tempfile.mkdtemp())
@@ -206,27 +213,78 @@ try:
     def export(answers, project=None):
         return run(main.export_report, project or make_project(), answers)
 
-    check("Enter -> PHX-TEST.csv, returns False",
-          lambda: (export([""])[0], (exports / "PHX-TEST.csv").exists()), (False, True))
+    # (2026-12-19) The export is an Excel report now (.xlsx), with a tab per kind.
+    check("Enter -> PHX-TEST.xlsx, returns False",
+          lambda: (export([""])[0], (exports / "PHX-TEST.xlsx").exists()), (False, True))
     check("says how many and where", lambda: "Exported 5 items" in export(["week1"])[1], True)
-    check("adds .csv", lambda: (exports / "week1.csv").exists(), True)
-    check("doesn't double .csv", lambda: (export(["week2.csv"]), (exports / "week2.csv").exists(),
-                                          (exports / "week2.csv.csv").exists())[1:], (True, False))
-    check("the file has every item", lambda: len(read_csv(exports / "week2.csv")), 6)
+    check("adds .xlsx", lambda: (exports / "week1.xlsx").exists(), True)
+    check("doesn't double .xlsx", lambda: (export(["week2.xlsx"]), (exports / "week2.xlsx").exists(),
+                                           (exports / "week2.xlsx.xlsx").exists())[1:], (True, False))
+    check("an old .csv habit becomes .xlsx", lambda: (export(["week4.csv"]), (exports / "week4.xlsx").exists(),
+                                                      (exports / "week4.csv").exists())[1:], (True, False))
+    check("the file has every item, a tab per kind",
+          lambda: {tab: len(rows) - 1 for tab, rows in read_xlsx(exports / "week2.xlsx").items()
+                   if tab != "Summary"}, {"Doors": 2, "Devices": 2, "Cameras": 1})
 
     def decline():
-        (exports / "old.csv").write_text("keep me\n")
+        (exports / "old.xlsx").write_text("keep me\n")
         result, output = export(["old", "no"])
-        return result, "Cancelled." in output, (exports / "old.csv").read_text()
+        return result, "Cancelled." in output, (exports / "old.xlsx").read_text()
     check("exists + no -> Cancelled., file kept", decline, (False, True, "keep me\n"))
 
     def replace():
-        (exports / "old.csv").write_text("keep me\n")
+        (exports / "old.xlsx").write_text("keep me\n")
         export(["old", "yes"])
-        return read_csv(exports / "old.csv")[0]
-    check("exists + yes -> replaced", replace, reports.CSV_HEADER)
+        return read_xlsx(exports / "old.xlsx")["Doors"][0][0]
+    check("exists + yes -> replaced", replace, "Door")
     check("empty project -> message, no questions", lambda: (lambda r: (r[0], "Nothing to export yet." in r[1]))(
           export([], Project("EMPTY"))), (False, True))
+    print("\n--- export_xlsx: the Excel report (2026-12-19) ---")
+    XLSX = TEMP / "report.xlsx"
+
+    def board_project():
+        project = make_project()
+        project.add_door_device("D102", Device("LNL-1100-1/017", "Door contact"))
+        project.doors["D102"].devices[0].set_stage("Constrained")
+        return project
+
+    check("returns the item count", lambda: reports.export_xlsx(board_project().all_items(), XLSX, "PHX-TEST"), 6)
+    check("tabs: Summary, Doors, Devices, Cameras", lambda: list(read_xlsx(XLSX)), ["Summary", "Doors", "Devices", "Cameras"])
+    check("Doors tab", lambda: read_xlsx(XLSX)["Doors"],
+          [["Door", "Reader label", "Location", "Devices", "Stage", "Completed on", "Notes"],
+           ["D101", None, "Main Lobby", 2, "Complete", today().isoformat(), None],
+           ["D102", None, "Server Room", 1, "Constrained", None, None]])
+    check("Devices tab: the panel board is left out of the ID", lambda: [row[:3] for row in read_xlsx(XLSX)["Devices"]],
+          [["Door", "Device", "Type"], ["D101", "CR-101", "Card reader"], ["D101", "DC-101", "Door contact"],
+           ["D102", "017", "Door contact"]])
+    check("notes joined with |", lambda: read_xlsx(XLSX)["Devices"][1][-1], "needs a new back box | check strike")
+    check("Cameras tab", lambda: read_xlsx(XLSX)["Cameras"][1][:3], ["Dome-CAM-01", "Dome", "Parking Lot, north"])
+
+    def stage_cell(tab, row):
+        ws = load_workbook(XLSX)[tab]
+        cell = ws.cell(row, ws[1].index(next(c for c in ws[1] if c.value == "Stage")) + 1)
+        return cell.value, cell.fill.fgColor.rgb[-6:], cell.font.color.rgb[-6:]
+    check("a Stage CELL is filled with the stage colour (white text)", lambda: stage_cell("Doors", 2),
+          ("Complete", theme.DONE.lstrip("#"), "FFFFFF"))
+    check("Constrained is purple", lambda: stage_cell("Doors", 3)[:2], ("Constrained", theme.CONSTRAINED.lstrip("#")))
+    check("In progress (amber) gets dark text", lambda: (reports.stage_font("In progress").color.rgb[-6:],
+          reports.stage_fill("In progress").fgColor.rgb[-6:]), ("121315", theme.IN_PROGRESS.lstrip("#")))
+
+    def header_and_freeze():
+        ws = load_workbook(XLSX)["Devices"]
+        return ws["A1"].font.bold, ws["A1"].fill.fgColor.rgb[-6:], ws.freeze_panes, ws.auto_filter.ref
+    check("dark bold header, frozen, filter arrows", header_and_freeze, (True, "121315", "A2", "A1:H4"))
+    check("summary: progress per type", lambda: read_xlsx(XLSX)["Summary"][3:7],
+          [["Type", "Complete", "Total", "Percent"], ["Doors", 1, 2, 0.5], ["Devices", 0, 3, 0], ["Cameras", 1, 1, 1]])
+    check("summary: stage counts", lambda: [row[:4] for row in read_xlsx(XLSX)["Summary"][8:13]],
+          [["Stage", "Doors", "Devices", "Cameras"], ["Not started", 0, 2, 0], ["In progress", 0, 0, 0],
+           ["Constrained", 1, 1, 0], ["Complete", 1, 0, 1]])
+
+    def doors_only_tabs():
+        reports.export_xlsx(doors_only().all_items(), XLSX, "DOORS-ONLY")
+        return list(read_xlsx(XLSX))
+    check("only tabs for kinds the job has", doors_only_tabs, ["Summary", "Doors"])
+
     check("in the menu as 13 and 14", lambda: (main.ACTIONS.get("13"), main.ACTIONS.get("14")),
           (main.show_report, main.export_report))
 finally:

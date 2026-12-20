@@ -13,8 +13,8 @@ ProXgress/
 │   ├── storage.py      save / load / list / delete projects (JSON files in data/)
 │   ├── ui.py           helpers for the menu: tables, progress bars, summaries
 │   ├── importer.py     reads riser schedules from a drawing PDF (pdfplumber)
-│   ├── reports.py      progress reports and CSV export (exports go in data/exports/)
-│   ├── theme.py        GUI colours from the ProXecurity logo, light and dark themes
+│   ├── reports.py      progress reports and the Excel report export (exports go in data/exports/)
+│   ├── theme.py        GUI colours from the ProXecurity logo, light and dark themes (starts dark)
 │   └── backup.py       daily dated backups of every project (data/backups/)
 ├── main.py             the terminal app: run  python main.py
 ├── gui.py              the desktop app (Flet): run  python gui.py

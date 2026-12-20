@@ -86,7 +86,9 @@ def shown(app):
 try:
     print("--- the app starts ---")
     check("title", lambda: make_app()[1].title, "ProXgress")
-    check("starts in light mode", lambda: make_app()[1].theme_mode, ft.ThemeMode.LIGHT)
+    # (2026-12-19) The app starts DARK now, at Joseph's request (was light).
+    check("starts in dark mode, the button offers light", lambda: (make_app()[1].theme_mode,
+          make_app()[0].theme_button.icon), (ft.ThemeMode.DARK, ft.Icons.LIGHT_MODE))
     check("starts on Projects", lambda: make_app()[0].rail.selected_index, 0)
 
     print("\n--- 8a: toggle_theme ---")
@@ -96,15 +98,15 @@ try:
         before = page.updates
         app.toggle_theme(None)
         return page.theme_mode, app.theme_button.icon, app.theme_button.tooltip, page.updates > before
-    check("light -> dark (icon shows the sun, page updated)", toggled_once,
-          (ft.ThemeMode.DARK, ft.Icons.LIGHT_MODE, "Light mode", True))
+    check("dark -> light (icon shows the moon, page updated)", toggled_once,
+          (ft.ThemeMode.LIGHT, ft.Icons.DARK_MODE, "Dark mode", True))
 
     def toggled_twice():
         app, page = make_app()
         app.toggle_theme(None)
         app.toggle_theme(None)
         return page.theme_mode, app.theme_button.icon, app.theme_button.tooltip
-    check("dark -> light again", toggled_twice, (ft.ThemeMode.LIGHT, ft.Icons.DARK_MODE, "Dark mode"))
+    check("light -> dark again", toggled_twice, (ft.ThemeMode.DARK, ft.Icons.LIGHT_MODE, "Light mode"))
 
     print("\n--- 8a: project_tile ---")
     check("returns a Card", lambda: type(make_app()[0].project_tile("ALPHA")).__name__, "Card")
@@ -686,26 +688,28 @@ try:
           (["Cancel", "Fill in 2 labels"], "D101 - X1-017"))
 
     print("\n--- 8f: export_file_name ---")
-    check("blank -> the project's name", lambda: gui.export_file_name("", "ALPHA"), "ALPHA.csv")
-    check("only spaces counts as blank", lambda: gui.export_file_name("   ", "ALPHA"), "ALPHA.csv")
-    check("trims spaces, adds .csv", lambda: gui.export_file_name(" week1 ", "ALPHA"), "week1.csv")
-    check("doesn't double .csv", lambda: gui.export_file_name("week2.csv", "ALPHA"), "week2.csv")
+    # (2026-12-19) .xlsx now: the report is an Excel file with coloured stage cells.
+    check("blank -> the project's name", lambda: gui.export_file_name("", "ALPHA"), "ALPHA.xlsx")
+    check("only spaces counts as blank", lambda: gui.export_file_name("   ", "ALPHA"), "ALPHA.xlsx")
+    check("trims spaces, adds .xlsx", lambda: gui.export_file_name(" week1 ", "ALPHA"), "week1.xlsx")
+    check("doesn't double .xlsx", lambda: gui.export_file_name("week2.xlsx", "ALPHA"), "week2.xlsx")
+    check("an old .csv habit becomes .xlsx", lambda: gui.export_file_name("week3.csv", "ALPHA"), "week3.xlsx")
 
     print("\n--- 8f: save_export ---")
-    import csv
+    from openpyxl import load_workbook
     from proxgress import reports
     reports.EXPORT_DIR = TEMP / "exports"      # never the real data/exports
 
     def csv_rows(path):
-        with open(path, newline="") as f:
-            return list(csv.reader(f))
+        """(2026-12-19) The export is an Excel file now: the rows of its Doors tab, as lists."""
+        return [list(row) for row in load_workbook(path)["Doors"].iter_rows(values_only=True)]
 
     def export_buttons(app):
         """The dashboard's Import PDF and Export CSV buttons."""
         return shown(app)[0].controls[1].controls
 
     check("dashboard: Import PDF and Export CSV buttons",
-          lambda: [b.content for b in export_buttons(alpha_app()[0])], ["Import PDF", "Export CSV"])
+          lambda: [b.content for b in export_buttons(alpha_app()[0])], ["Import PDF", "Export report"])
 
     def empty_project_export():
         app, page = make_app()
@@ -724,16 +728,16 @@ try:
     def first_export():
         shutil.rmtree(reports.EXPORT_DIR, ignore_errors=True)    # the folder doesn't exist yet
         app, page = exported("week1")
-        path = reports.EXPORT_DIR / "week1.csv"
+        path = reports.EXPORT_DIR / "week1.xlsx"
         return (path.exists(), [row[0] for row in csv_rows(path)],
                 [type(d).__name__ for d in page.dialogs], page.dialogs[-1].content.value)
     check("Export: makes the folder, writes the file, closes the pop-up, says where", first_export,
-          (True, ["ID", "1", "2"], ["SnackBar"],
-           f"Exported 2 items to {reports.EXPORT_DIR / 'week1.csv'}"))
+          (True, ["Door", "1", "2"], ["SnackBar"],
+           f"Exported 2 items to {reports.EXPORT_DIR / 'week1.xlsx'}"))
 
     def blank_name():
         exported("  ")
-        return (reports.EXPORT_DIR / "ALPHA.csv").exists()
+        return (reports.EXPORT_DIR / "ALPHA.xlsx").exists()
     check("a blank name uses the project's name", blank_name, True)
 
     def taken(*names):
@@ -743,23 +747,23 @@ try:
             (reports.EXPORT_DIR / name).write_text("keep me\n")
 
     def first_click_on_taken():
-        taken("old.csv")
+        taken("old.xlsx")
         app, page = exported("old")
-        return ((reports.EXPORT_DIR / "old.csv").read_text(), len(page.dialogs),
+        return ((reports.EXPORT_DIR / "old.xlsx").read_text(), len(page.dialogs),
                 app.export_button.content, app.export_message.value)
     check("name taken, 1st click: nothing written, pop-up stays, button says Replace",
-          first_click_on_taken, ("keep me\n", 1, "Replace", "old.csv already exists. Click Replace to write over it."))
+          first_click_on_taken, ("keep me\n", 1, "Replace", "old.xlsx already exists. Click Replace to write over it."))
 
     def second_click_on_taken():
-        taken("old.csv")
+        taken("old.xlsx")
         app, page = exported("old")
         app.export_button.on_click(None)       # click Replace
-        return len(csv_rows(reports.EXPORT_DIR / "old.csv")), [type(d).__name__ for d in page.dialogs]
+        return len(csv_rows(reports.EXPORT_DIR / "old.xlsx")), [type(d).__name__ for d in page.dialogs]
     check("name taken, 2nd click (Replace): written over, pop-up closed", second_click_on_taken,
           (3, ["SnackBar"]))
 
     def changed_mind():
-        taken("old.csv")
+        taken("old.xlsx")
         app, page = exported("old")
         app.export_field.value = "new"
         app.export_name_changed(None)          # what typing in the box does
@@ -767,12 +771,12 @@ try:
     check("typing a new name after the warning puts Export back", changed_mind, (False, "Export", ""))
 
     def replace_then_other_taken():
-        taken("old.csv", "other.csv")
+        taken("old.xlsx", "other.xlsx")
         app, page = exported("old")
         app.export_field.value = "other"
         app.export_name_changed(None)
         app.export_button.on_click(None)       # a different taken name: must warn again
-        return (reports.EXPORT_DIR / "other.csv").read_text(), app.export_button.content
+        return (reports.EXPORT_DIR / "other.xlsx").read_text(), app.export_button.content
     check("a different taken name warns again (no replace without a warning)", replace_then_other_taken,
           ("keep me\n", "Replace"))
 

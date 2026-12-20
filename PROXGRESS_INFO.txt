@@ -18,7 +18,7 @@ project:
   - CCTV CAMERAS
 
 For every item you can move it through install stages, add notes, search,
-see progress reports, export to CSV, and import items straight from the riser
+see progress reports, export an Excel report, and import items straight from the riser
 schedule sheets of a drawing-set PDF instead of typing them by hand.
 
 It started as the capstone project (Lesson 6) of learning Python. It is a
@@ -37,7 +37,7 @@ ProXgress/
     storage.py          save / load / list / delete projects (JSON in data/)
     ui.py               terminal helpers: menu parsing, tables, progress bars
     importer.py         reads riser schedules from a drawing PDF (pdfplumber)
-    reports.py          progress reports and CSV export
+    reports.py          progress reports and the Excel (.xlsx) export
     theme.py            GUI colours, light and dark themes, logo
     backup.py           daily dated backups of every project (step 10)
   main.py               terminal app:  python main.py
@@ -47,7 +47,7 @@ ProXgress/
   requirements.txt      packages needed
   README.md             setup instructions
   data/                 job data (NOT in git; see Confidentiality)
-    exports/            CSV exports land here
+    exports/            exported reports land here
     backups/            daily backups, e.g. backups/2026-12-19_0702/ (step 10)
 
 
@@ -192,7 +192,7 @@ Project menu (autosaves after any change):
    1 Show items        6 Set stage        11 Edit item
    2 Add door          7 Add note         12 Import PDF
    3 Add device        8 Search           13 Report (+ completed per week)
-   4 Add camera        9 Delete item      14 Export CSV
+   4 Add camera        9 Delete item      14 Export report
    5 Advance stage    10 View item        15 Move device
                                           16 Set stage for many
                                            b Back
@@ -287,7 +287,21 @@ devices, 2 duplicates.
 -------------------------------------------------------------------------------
   - Progress per kind (doors / devices / cameras): done, total, percent
   - Stage counts: how many items sit at each stage
-  - CSV export of items to data/exports/ (asks before overwriting)
+  - EXCEL REPORT (2026-12-19, Claude, at Joseph's request): Export now
+    writes <name>.xlsx (openpyxl, in requirements.txt) to data/exports/,
+    asking before overwriting; a typed ".csv" becomes ".xlsx".
+      Summary tab: project, date, progress per type, stage counts.
+      Doors:   Door | Reader label | Location | Devices | Stage | Completed on | Notes
+      Devices: Door | Device | Type | Label | Location | Stage | Completed on | Notes
+      Cameras: Camera | Code | Location | Switch | Mount height | Stage | Completed on | Notes
+    The Stage CELL is filled with the app's stage colour (theme.STAGE_COLORS;
+    white text, dark text on amber). Dark header row, frozen; filter arrows;
+    columns sized to fit; striped rows; prints landscape, 1 page wide.
+    Panel boards are left out of alarm device IDs in the report
+    ("LNL-1100-1/017" -> "017"); the app keeps the full ID. A tab is made
+    only for kinds the job has. ~2 s for a 2,750-item job on the Pi.
+  - export_csv / item_row still exist (and have checks) but the app no
+    longer calls them. Old CSV columns, for reference:
     Columns: ID, Type, Camera code, Location, Door, Stage, Complete,
     Completed on, Notes. (The CAD ID column was removed 2026-12-19.)
     Camera code (KBO, KBW...; blank for doors and devices) added
@@ -295,7 +309,8 @@ devices, 2 duplicates.
     (the date as 2026-12-19, from completed_on(); blank if not complete or
     completed before step 9) added 2026-12-19 by Claude at Joseph's request.
 Functions: items_of_kind, stage_counts, kind_progress, item_row, export_csv,
-progress_table, stages_table.
+progress_table, stages_table, export_xlsx (+ report_device_id, stage_fill,
+stage_font, door_rows / device_rows / camera_rows, fill_item_sheet, fill_summary).
 
 
 -------------------------------------------------------------------------------
@@ -307,7 +322,8 @@ client contract first).
 
 Look: colours from the ProXecurity Solutions logo
   crimson ~#C8202F, charcoal ~#4B4F54, near-black #121315, white
-  Light and dark mode (moon/sun toggle). UX modelled on field apps like
+  Light and dark mode (moon/sun toggle); starts DARK (2026-12-19, at
+  Joseph's request). UX modelled on field apps like
   Fieldwire and Procore: dashboard, search with filter chips, a big
   "Next stage" button, responsive navigation.
 
@@ -323,7 +339,7 @@ Structure: a ProXgressApp class with a NavigationRail:
   Projects   project cards; click to open; "new project" dialog; a bin
              button on each card (type the name to confirm the delete)
   Dashboard  a progress card per kind (full width on a phone) + stage bars; Import PDF and
-             Export CSV buttons (Export greyed out when there are no items)
+             Export report buttons (Export greyed out when there are no items)
   Items      search box, filter chips (all/doors/loose devices/cameras/
              not complete/constrained; a door shows under Constrained when
              one of its devices is), click a row to open the detail panel; Add
@@ -369,7 +385,8 @@ Structure: a ProXgressApp class with a NavigationRail:
              version) FilePicker gives no file path, so import there will need
              an upload instead.
   Export     pop-up: file name (starts as the project's name) -> writes
-             data/exports/<name>.csv with reports.export_csv. A name that's
+             data/exports/<name>.xlsx with reports.export_xlsx (was .csv
+             with export_csv until 2026-12-19). A name that's
              taken turns the button into "Replace" (click again to write
              over it); typing a different name resets it. In the planned web
              version the file would land on the computer running the app, not
@@ -519,15 +536,15 @@ Status on 2026-12-19 (after CAD removal and ideas 1-8):
   check_ui.py        29 pass
   check_menu.py      62 pass
   check_import.py    76 pass   (uses a made-up PDF, never real drawings)
-  check_reports.py   48 pass
+  check_reports.py   62 pass   (incl. the Excel report)
   check_loose.py     59 pass   (loose devices, unique device IDs, moving devices)
   check_names.py     30 pass   (was check_cad.py: names, View item dates,
                                 standard devices by hand)
-  check_gui.py       217 pass  (no window opens)
+  check_gui.py       218 pass  (no window opens)
   check_history.py   33 pass   (step 9 dates + weekly_completions)
   check_backup.py    27 pass   (step 10: backups; temp folders only)
   check_bulk.py      12 pass   (bulk stage changes, model + terminal)
-  Total: 699 pass, 0 fail.
+  Total: 714 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -645,6 +662,10 @@ Status on 2026-12-19 (after CAD removal and ideas 1-8):
             different pages without having to search"): 100 rows a page,
             Previous/Next buttons. 8 new GUI checks; tried in a real phone-
             size window on 250 made-up cameras. 699 checks pass.
+            At Joseph's request (Claude): the app starts in dark mode; the
+            export is now an Excel report (.xlsx) with coloured Stage
+            cells, a summary tab and a tab per kind, panel boards left out
+            of device IDs. 714 checks pass.
 
 
 -------------------------------------------------------------------------------
