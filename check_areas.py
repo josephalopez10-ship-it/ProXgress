@@ -150,16 +150,28 @@ check("tapping (no switch): just the Cameras filter",
 
 real_space, real_picker = storage.space_left, gui.ft.FilePicker
 try:
+    # (2026-12-21) The space line is for admins only; crew see only the low-space warning.
+    # There's no users.json in TEMP, so the app treats "joseph" as crew: can_manage is set by hand.
     storage.space_left = lambda folder=None: 40 * storage.GB
+    app.can_manage = True
     app.open_project("SITE")
     line = app.content.content.controls[4]
-    check("dashboard: 'Space left on the Pi: 40.0 GB'", lambda: line.value, "Space left on the Pi: 40.0 GB")
-    storage.space_left = lambda folder=None: storage.GB
+    check("admin dashboard: 'Space left on the Pi: 40.0 GB'", lambda: line.value, "Space left on the Pi: 40.0 GB")
+    app.can_manage = False
     app.open_project("SITE")
-    low = app.content.content.controls[4]
-    check("under 2 GB: a red warning",
-          lambda: (low.controls[0].icon == gui.ft.Icons.WARNING_AMBER, low.controls[1].value.startswith(
-              "Space left on the Pi: 1.0 GB. Running low")), (True, True))
+    hidden = app.content.content.controls[4]
+    check("crew dashboard, plenty of space: an empty hidden box (no number), same layout",
+          lambda: (type(hidden).__name__, hidden.visible, hidden.content,
+                   find_card(app, "Cameras by switch closet") is not None), ("Container", False, None, True))
+    storage.space_left = lambda folder=None: storage.GB
+    for who, manage in (("admin", True), ("crew", False)):
+        app.can_manage = manage
+        app.open_project("SITE")
+        low = app.content.content.controls[4]
+        check(f"under 2 GB: a red warning ({who} too)",
+              lambda: (low.controls[0].icon == gui.ft.Icons.WARNING_AMBER, low.controls[1].value.startswith(
+                  "Space left on the Pi: 1.0 GB. Running low")), (True, True))
+    app.can_manage = True
 
     class FakePicker:
         def __init__(self, *args, **kwargs):

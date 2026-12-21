@@ -874,8 +874,14 @@ class ProXgressApp:
 
     def space_line(self):
         """(2026-12-19, Claude) "Space left on the Pi: 41.2 GB", in red with a warning when it's
-        under storage.LOW_SPACE (photos fill the card; a full card makes saving fail)."""
+        under storage.LOW_SPACE (photos fill the card; a full card makes saving fail).
+        (2026-12-21, at Joseph's request) Admins only (and the desktop window): crew see
+        nothing, except the red warning when space runs low, since their photos would stop.
+        For crew it's an empty, hidden Container (no number in it at all), so the dashboard
+        keeps the same layout for everyone."""
         free = storage.space_left(self.folder)
+        if free >= storage.LOW_SPACE and not self.can_manage:
+            return ft.Container(visible=False)
         if free < storage.LOW_SPACE:
             return ft.Row([ft.Icon(ft.Icons.WARNING_AMBER, color=ft.Colors.ERROR, size=18),
                            ft.Text(f"Space left on the Pi: {storage.space_text(free)}. Running low: "
