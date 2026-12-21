@@ -652,6 +652,17 @@ GUI build steps:
   have overwritten the accounts. storage.NOT_PROJECTS = {"users"}: left out
   of the list, refused by project_path, New project (GUI and terminal).
     - check_expiry.py: 21 checks.
+
+  ADD DEVICE FROM A DOOR (2026-12-21, Claude, at Joseph's request). A
+  door's panel has an "Add device" button under its Devices list. It opens
+  the Add item pop-up as "Add a device to door N": Device only, no kind
+  chips, the door box filled in and hidden (add_dialog(e, door),
+  self.add_to_door). Boxes: Device ID, Type, Label. Saving keeps the door's
+  panel open (not the new device) with "Added X to door N." A card reader
+  still brings the door's missing standard devices ("Also added: ...").
+  Taken or blank IDs show the usual message; a door deleted meanwhile on
+  another phone gives "no door N". The Items page's Add item is unchanged.
+    - check_door_add.py: 10 checks.
     - check_who.py: 31 checks (incl. two threads at once and the app's
       handlers). check_weekly.py expectations gained the Who column.
     (The "Completed on" CSV column was added 2026-12-19, see section 8.)
@@ -757,7 +768,8 @@ Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos, 
   check_who.py       31 pass   (who changed what: model, display, weekly, app)
   check_areas.py     19 pass   (cameras by switch closet, free space)
   check_expiry.py    21 pass   (sign-in expiry, users.json not a project)
-  Total: 915 pass, 0 fail.
+  check_door_add.py  10 pass   (Add device from a door's panel)
+  Total: 925 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -918,6 +930,8 @@ Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos, 
             signs that phone out within a minute). users.json no longer
             shows as a project; "users" can't be a project name. 915 checks.
             Reboot test passed with the hardened service (up 17 s after boot).
+2026-12-21  "Add device" button on a door's panel (the door already filled
+            in; stays on the door after saving). 925 checks.
 
 
 -------------------------------------------------------------------------------

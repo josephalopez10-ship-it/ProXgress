@@ -402,6 +402,7 @@ class ProXgressApp:
         self.pending_rows = None    # step 8e: rows read by the import preview, waiting for "Import"
         self.replace_ok = False     # step 8f: True once the "already exists" warning has been shown
         self.add_kind = "Door"      # step 8g: which chip is selected in the Add item pop-up
+        self.add_to_door = None     # (2026-12-21) the door whose panel opened Add device, or None
         self.phone = False          # step 8j: True while the phone layout is showing
         # (2026-12-19) The web version: who signed in (None in the desktop window), and whether
         # projects are shared with the other phones. Crew (not admin) can't create or delete
@@ -1415,6 +1416,11 @@ class ProXgressApp:
             devices += [self.device_tile(device) for device in item.devices]   # += adds a list's items on the end
             if not item.devices:
                 devices.append(ft.Text("No devices on this door.", italic=True, size=14))
+            # (2026-12-21, Claude, at Joseph's request) Add a device straight onto this door:
+            # the Add item pop-up, set to Device with this door filled in (add_device_to_door).
+            devices.append(ft.TextButton("Add device", icon=ft.Icons.ADD,
+                                         tooltip=f"Add a device to door {item.item_id}",
+                                         on_click=lambda e, door=item: self.add_dialog(e, door)))
 
         # (2026-12-19, Claude) A device gets a Move button (to another door, or off its door).
         move_button = []
@@ -2073,23 +2079,29 @@ class ProXgressApp:
                   "Camera": ["id", "type", "location", "switch", "mount_height"]}
     ID_LABELS = {"Door": "Door number", "Device": "Device ID", "Camera": "Camera ID"}
 
-    def add_dialog(self, e):
-        """The Add item button's handler: open the pop-up, set up for a Door to start with."""
+    def add_dialog(self, e, door=None):
+        """The Add item button's handler: open the pop-up, set up for a Door to start with.
+        (2026-12-21) door: opened from a door's panel ("Add device"): the pop-up is for a
+        Device on that door only (no kind chips, no door box), and saving goes back to the door."""
+        self.add_to_door = door
         self.add_fields = {key: ft.TextField(label=label, dense=True, on_submit=self.save_new_item)
                            for key, label in self.ADD_BOXES}
         self.add_fields["door"].on_change = self.door_changed
         self.add_chips = ft.Row([ft.Chip(label=ft.Text(kind), on_select=lambda e, kind=kind: self.set_add_kind(kind))
                                  for kind in self.KIND_BOXES], spacing=8)
         self.add_message = ft.Text(color=ft.Colors.ERROR)       # problems show here, in red
+        if door is not None:                   # (2026-12-21) the door is already chosen
+            self.add_fields["door"].value = door.item_id
+            self.add_chips.visible = False
         self.page.show_dialog(ft.AlertDialog(
-            title=ft.Text("Add an item"),
+            title=ft.Text(f"Add a device to door {door.item_id}" if door is not None else "Add an item"),
             scrollable=True,       # scrolls only if it doesn't fit (a small phone screen)
             content=ft.Column([self.add_chips, *self.add_fields.values(), self.add_message],
                               tight=True, width=self.dialog_width(420), spacing=12),
             actions=[ft.TextButton("Cancel", on_click=lambda e: self.page.pop_dialog()),
                      ft.FilledButton("Add", icon=ft.Icons.ADD, on_click=self.save_new_item)],
         ))
-        self.set_add_kind("Door")
+        self.set_add_kind("Door" if door is None else "Device")
 
     def set_add_kind(self, kind):
         """A chip was clicked: highlight it, show only that kind's boxes, relabel the ID box."""
@@ -2098,6 +2110,8 @@ class ProXgressApp:
             chip.selected = chip_kind == kind
         for key, field in self.add_fields.items():
             field.visible = key in self.KIND_BOXES[kind]
+        if self.add_to_door is not None:
+            self.add_fields["door"].visible = False            # (2026-12-21) fixed: not typed
         self.add_fields["id"].label = self.ID_LABELS[kind]
         self.add_message.value = ""
         self.door_changed(None)                # also calls page.update()
@@ -2207,6 +2221,16 @@ class ProXgressApp:
             return
         self.save()
         self.page.pop_dialog()
+        if self.add_to_door is not None:
+            # (2026-12-21) Added from a door's panel: stay on the door, its list now longer.
+            # item.door, not self.add_to_door: the device went onto the project's door by its
+            # number, which is the same door unless another phone reloaded the project meanwhile.
+            self.select_item(item.door)
+            self.page.show_dialog(ft.SnackBar(ft.Text(
+                f"Added {item.item_id} to door {item.door.item_id}."
+                + (" Also added: " + ", ".join(d.item_id for d in self.extra_added) if self.extra_added else ""))))
+            self.add_to_door = None
+            return
         self.show_new_item(item)
         if self.extra_added:                   # e.g. "Also added: 131.2-DC, 131.2-LOCK, 131.2-REX"
             self.page.show_dialog(ft.SnackBar(ft.Text(
