@@ -667,6 +667,22 @@ GUI build steps:
   Taken or blank IDs show the usual message; a door deleted meanwhile on
   another phone gives "no door N". The Items page's Add item is unchanged.
     - check_door_add.py: 10 checks.
+
+  IMPORT PDF FROM A PHONE (2026-12-21, Claude, at Joseph's request: "I
+  can't upload PDF"). Browse only ever gave a file's PATH, and a phone's
+  browser never tells the app where a file is, so the box stayed empty.
+  Now in the web version browse_pdf uses pick_files(with_data=True), like
+  photos: the PDF's bytes come over the app's connection and are kept in
+  memory only (self.pdf_upload = (name, bytes)), read with
+  io.BytesIO by pdfplumber, never saved on the Pi, and forgotten when
+  the pop-up closes or opens again. Up to MESSAGE_LIMIT (128 MB); the
+  drawings so far are up to about 50 MB.
+    - Web version: the file box is read-only and a typed path is refused
+      ("Tap Browse to choose the PDF."): it would read a file on the Pi.
+    - Desktop window: unchanged (Browse gives the path; typing works).
+    - Tested in headless Chromium with made-up PDFs (fake_pdf.py), incl.
+      a 50 MB one: preview in well under 30 s, server memory ~130 MB.
+    - check_pdf_web.py: 15 checks. check_gui.py's FakePage gained web=False.
     - check_who.py: 31 checks (incl. two threads at once and the app's
       handlers). check_weekly.py expectations gained the Who column.
     (The "Completed on" CSV column was added 2026-12-19, see section 8.)
@@ -773,7 +789,8 @@ Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos, 
   check_areas.py     21 pass   (cameras by switch closet, free space)
   check_expiry.py    21 pass   (sign-in expiry, users.json not a project)
   check_door_add.py  10 pass   (Add device from a door's panel)
-  Total: 927 pass, 0 fail.
+  check_pdf_web.py   15 pass   (Import PDF from a phone)
+  Total: 942 pass, 0 fail.
 
 
 -------------------------------------------------------------------------------
@@ -938,6 +955,8 @@ Status on 2026-12-19 (after reasons, weekly report, re-import, sign-in, photos, 
             in; stays on the door after saving). 925 checks.
             Space-left line is admin only (crew see only the low-space
             warning). 927 checks.
+            Import PDF works from a phone (the PDF is sent, kept in memory
+            only, never saved on the Pi). 942 checks.
 
 
 -------------------------------------------------------------------------------

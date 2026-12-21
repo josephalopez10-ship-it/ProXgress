@@ -255,6 +255,7 @@ PHONE LAYOUT (step 8j)
 """
 
 import asyncio
+import io
 import threading
 import time
 from datetime import date, timedelta
@@ -400,6 +401,7 @@ class ProXgressApp:
         self.chosen = []            # (2026-12-19) the items ticked in Select mode, in tick order
         self.page_number = 0        # (2026-12-19) which page of the Items list, counting from 0
         self.pending_rows = None    # step 8e: rows read by the import preview, waiting for "Import"
+        self.pdf_upload = None      # (2026-12-21) web version: (file name, the PDF's bytes) from Browse
         self.replace_ok = False     # step 8f: True once the "already exists" warning has been shown
         self.add_kind = "Door"      # step 8g: which chip is selected in the Add item pop-up
         self.add_to_door = None     # (2026-12-21) the door whose panel opened Add device, or None
@@ -1832,9 +1834,13 @@ class ProXgressApp:
 
     # ---------- Import from a PDF (step 8e) ----------
     def import_dialog(self, e):
-        """The Import PDF button's handler: open the pop-up that asks for the file and pages."""
-        self.path_field = ft.TextField(label="Drawing PDF", hint_text="Click Browse, or paste the file's path",
-                                       expand=True)
+        """The Import PDF button's handler: open the pop-up that asks for the file and pages.
+        (2026-12-21) In the web version the box can't be typed in: a typed path would be a
+        file on the Pi, not on the phone. Browse sends the phone's PDF itself (browse_pdf)."""
+        self.pdf_upload = None
+        self.path_field = ft.TextField(label="Drawing PDF", expand=True, read_only=self.page.web,
+                                       hint_text="Tap Browse to choose the PDF" if self.page.web
+                                       else "Click Browse, or paste the file's path")
         self.browse_button = ft.OutlinedButton("Browse", icon=ft.Icons.FOLDER_OPEN, on_click=self.browse_pdf)
         self.pages_field = ft.TextField(label="Schedule pages", hint_text="e.g. 73-90",
                                         helper="Only the riser schedule sheets. Blank = every page (very slow).",
@@ -1858,12 +1864,23 @@ class ProXgressApp:
     async def browse_pdf(self, e):
         """Open the computer's own "choose a file" window, and put the chosen file's path in
         the box. async + await: the app waits for you to pick, without freezing the window.
-        (On Linux this needs the zenity program, which Raspberry Pi OS has.)"""
+        (On Linux this needs the zenity program, which Raspberry Pi OS has.)
+        (2026-12-21, Claude) WEB VERSION: a phone's browser never tells the app where a file
+        is (path is None), so with_data=True sends the PDF's bytes instead, like photos do.
+        They're kept in memory only (self.pdf_upload), never saved on the Pi, and forgotten
+        when the pop-up closes. Up to the connection's limit (MESSAGE_LIMIT, 128 MB)."""
         files = await ft.FilePicker().pick_files(dialog_title="Choose the drawing PDF",
                                                  file_type=ft.FilePickerFileType.CUSTOM,
-                                                 allowed_extensions=["pdf"])
+                                                 allowed_extensions=["pdf"],
+                                                 with_data=self.page.web,
+                                                 cancel_upload_on_window_blur=False)
         if files:                              # an empty list = the window was cancelled
-            self.path_field.value = files[0].path
+            if self.page.web:
+                self.pdf_upload = (files[0].name, files[0].bytes)
+                self.path_field.value = files[0].name
+            else:
+                self.path_field.value = files[0].path
+            self.import_message.value = ""
             self.page.update()
 
     def set_reading(self, reading):
@@ -1933,6 +1950,7 @@ class ProXgressApp:
 
     def close_import(self, e):
         self.pending_rows = None               # forget the preview's rows
+        self.pdf_upload = None                 # (2026-12-21) and the phone's PDF, if any
         self.page.pop_dialog()
 
     def preview_import(self, path, page_text):
@@ -1959,6 +1977,14 @@ class ProXgressApp:
         if not path:
             raise ValueError("Choose a PDF file first.")
         pages = importer.parse_page_range(page_text)
+        # (2026-12-21) Web version: read the PDF Browse sent (in memory). A typed path is
+        # refused there: it would read a file on the Pi, not one from the phone.
+        if self.page.web:
+            if self.pdf_upload is None or self.pdf_upload[0] != path:
+                raise ValueError("Tap Browse to choose the PDF.")
+            if not self.pdf_upload[1]:
+                raise ValueError("The PDF didn't arrive. Tap Browse and choose it again.")
+            path = io.BytesIO(self.pdf_upload[1])          # pdfplumber reads it like a file
         rows = importer.read_pdf_rows(path, pages)
         preview = Project.from_dict(self.project.to_dict())
         report = importer.import_rows(preview, rows)

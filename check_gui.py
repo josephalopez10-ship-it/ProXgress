@@ -41,6 +41,7 @@ class FakePage:
         self.updates = 0
         self.width = None                  # step 8j: like Flet before the window has a size
         self.navigation_bar = self.appbar = self.on_resize = None
+        self.web = False                   # (2026-12-21) the desktop window, like a real page's .web
 
     def add(self, *controls):
         self.controls.extend(controls)

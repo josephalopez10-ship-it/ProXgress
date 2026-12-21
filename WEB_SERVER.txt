@@ -258,3 +258,17 @@ Pi boots.
   Since 2026-12-21 only admins see that line; crew see it only when it
   turns red (under 2 GB), since their photos would stop working.
 ===============================================================================
+
+===============================================================================
+12. IMPORTING A DRAWING PDF FROM A PHONE (fixed 2026-12-21)
+===============================================================================
+  Dashboard > Import PDF > Browse, pick the PDF on the phone, type the
+  schedule pages (e.g. 73-90), Read PDF, then Import.
+  - The PDF is sent to the Pi over the app's own connection (Tailscale),
+    kept in memory only while the pop-up is open, and never saved on the
+    Pi. Nothing goes to any outside service.
+  - Up to about 120 MB a PDF (the drawings so far are up to ~50 MB). A
+    50 MB PDF took well under 30 seconds in testing on the Pi.
+  - The file box can't be typed in on a phone: a typed path would mean a
+    file on the Pi. On the Pi's own desktop app, typing a path still works.
+===============================================================================
