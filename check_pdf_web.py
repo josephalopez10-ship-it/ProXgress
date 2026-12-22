@@ -1,5 +1,5 @@
-"""Checks for importing a drawing PDF from a phone (2026-12-21, written by Claude at Joseph's
-request). A phone's browser doesn't tell the app where a file is, so in the web version Browse
+"""Checks for importing a drawing PDF from a phone (2026-12-21).
+A phone's browser doesn't tell the app where a file is, so in the web version Browse
 sends the PDF's bytes (with_data) and the import reads them from memory. See gui.py's
 browse_pdf and preview_import.
 Run from the ProXgress folder:   python check_pdf_web.py

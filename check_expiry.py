@@ -1,4 +1,4 @@
-"""Checks for sign-in expiry (2026-12-20, written by Claude at Joseph's request): a phone's
+"""Checks for sign-in expiry (2026-12-20): a phone's
 sign-in ends after gui.SIGN_IN_HOURS, or as soon as its account is removed or its password
 changed, and the sign-in screen says why. See ProXgressApp.sign_in_problem and watch_sign_in.
 Run from the ProXgress folder:   python check_expiry.py

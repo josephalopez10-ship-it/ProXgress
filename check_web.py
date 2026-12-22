@@ -1,4 +1,4 @@
-"""Checks for accounts and the shared web version (2026-12-19, written by Claude at Joseph's request):
+"""Checks for accounts and the shared web version (2026-12-19):
 proxgress/users.py (hashing, add/remove, check_password, the command line) and gui.py's
 sign-in screen, shared projects, saves telling the other phones, crew limits and note authors.
 Run from the ProXgress folder:   python check_web.py

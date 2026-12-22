@@ -1,4 +1,4 @@
-"""Checks for re-importing a revised drawing (2026-12-19, written by Claude at Joseph's request):
+"""Checks for re-importing a revised drawing (2026-12-19):
 Project.removed / delete_item / was_removed, and import_rows' "changed", "not_on_drawing" and
 "previously_deleted" (plus update_changed). Run from the ProXgress folder:
     python check_reimport.py

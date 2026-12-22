@@ -1,6 +1,6 @@
 """Backups: a dated copy of every project file, made automatically once a day.
 
-THE BIG PICTURE (step 10, set up 2026-12-19 by Claude at Joseph's request)
+THE BIG PICTURE (step 10, set up 2026-12-19)
     storage.py already keeps ONE .bak copy of a project, the version before the last save.
     That protects against one bad save, but not against a mistake you notice a week later,
     a deleted project, or a dead SD card. So once a day, the first time the app starts,
@@ -22,11 +22,10 @@ THE BIG PICTURE (step 10, set up 2026-12-19 by Claude at Joseph's request)
         PROXGRESS_BACKUP_DIR=/media/senpai/USBSTICK/proxgress .venv/bin/python gui.py
     The stick holds client data: keep it somewhere safe, like the drawings.
 
-WHO WROTE WHAT
-    Claude wrote everything in this file, 10a-10d included (at Joseph's request,
-    2026-12-19: backup_name, make_backup, backup_due, old_backups), plus now(),
+WHAT'S IN HERE
+    10a-10d (2026-12-19): backup_name, make_backup, backup_due, old_backups, plus now(),
     backup_root_for, prune_backups (it DELETES folders, so it has extra safety checks),
-    auto_backup (the glue the apps call), and check_backup.py.
+    auto_backup (the glue the apps call). Checks: check_backup.py.
 
 NEW IDEA: datetime (a date AND a time)
     from datetime import datetime
@@ -63,13 +62,13 @@ KEEP = 14                  # how many backups to keep (two weeks of daily backup
 
 
 def now():
-    """(Claude) The current date and time. Like models.today(), always get the time through
+    """The current date and time. Like models.today(), always get the time through
     this function: the checks swap it for a fake one."""
     return datetime.now()
 
 
 def backup_root_for(folder):
-    """(Claude) Where the backups of a data folder go.
+    """Where the backups of a data folder go.
         the real data/ folder   -> $PROXGRESS_BACKUP_DIR if it's set (e.g. a USB stick),
                                    else data/backups
         any other folder        -> <that folder>/backups   (the checks use a temp folder,
@@ -87,7 +86,7 @@ def backup_name(when):
         backup_name(datetime(2027, 1, 5, 14, 30))    -> "2027-01-05_1430"
     Hint: one line. See NEW IDEA: datetime above.
     """
-    # (Written by Claude at Joseph's request, 2026-12-19.) strftime fills in the codes.
+    # (Added 2026-12-19.) strftime fills in the codes.
     return when.strftime("%Y-%m-%d_%H%M")
 
 
@@ -106,7 +105,7 @@ def make_backup(data_folder, backup_root, when):
         shutil.copy(file, target)             copy a file INTO a folder (same name)
     - Count as you copy (or count the list), and return BOTH values: return path, count
     """
-    # (Written by Claude at Joseph's request, 2026-12-19.)
+    # (Added 2026-12-19.)
     target = backup_root / backup_name(when)          # e.g. data/backups/2026-12-19_0702
     target.mkdir(parents=True, exist_ok=True)         # parents=True: make backup_root too
     count = 0
@@ -118,7 +117,7 @@ def make_backup(data_folder, backup_root, when):
 
 
 def link_or_copy(source, destination):
-    """(2026-12-19, Claude) Back up one photo as a HARD LINK: a second name for the same
+    """(2026-12-19) Back up one photo as a HARD LINK: a second name for the same
     file, so it takes no extra space, and deleting the photo in the app still leaves this
     name (the file only goes when every name is gone). Photos are never changed after
     they're saved, so a link is as good as a copy. A link can't cross to another drive
@@ -130,7 +129,7 @@ def link_or_copy(source, destination):
 
 
 def copy_photos(photos_folder, target):
-    """(2026-12-19, Claude) Back up data/photos/ (every project's) into target."""
+    """(2026-12-19) Back up data/photos/ (every project's) into target."""
     if photos_folder.is_dir():
         shutil.copytree(photos_folder, target, copy_function=link_or_copy, dirs_exist_ok=True)
 
@@ -150,7 +149,7 @@ def backup_due(backup_root, day):
       "2026-12-19_0702".startswith("2026-12-19") -> True
     Hint: any(...) from Door.sync_with_devices fits well here, with not.
     """
-    # (Written by Claude at Joseph's request, 2026-12-19.)
+    # (Added 2026-12-19.)
     if not backup_root.exists():                      # no folder yet: no backups at all
         return True
     today_text = day.isoformat()                      # "2026-12-19"
@@ -173,7 +172,7 @@ def old_backups(backup_root, keep=KEEP):
     - Slicing: a_list[:-2] is everything except the last 2. (keep is always 1 or more.)
       Before relying on it, try in the Python prompt what [1, 2, 3][:-10] gives.
     """
-    # (Written by Claude at Joseph's request, 2026-12-19.)
+    # (Added 2026-12-19.)
     if not backup_root.exists():
         return []
     # Only folders (a stray file is never deleted), oldest first: the names sort by date.
@@ -184,7 +183,7 @@ def old_backups(backup_root, keep=KEEP):
 
 
 def prune_backups(backup_root, keep=KEEP):
-    """(Claude) Delete the folders old_backups lists, and return how many were deleted.
+    """Delete the folders old_backups lists, and return how many were deleted.
     shutil.rmtree deletes a folder AND everything in it, with no undo, so two safety
     checks first: never below 1 kept, and only folders INSIDE backup_root whose name looks
     like a backup (made by backup_name), so a mistake can't delete anything else."""
@@ -200,7 +199,7 @@ def prune_backups(backup_root, keep=KEEP):
 
 
 def auto_backup(data_folder=DATA_DIR):
-    """(Claude) What the apps call when they start: if there's no backup today, make one
+    """What the apps call when they start: if there's no backup today, make one
     and remove the oldest. Returns a short message for the screen, or None if nothing was
     done. A backup must never stop the app from opening, so any error becomes a message."""
     root = backup_root_for(data_folder)

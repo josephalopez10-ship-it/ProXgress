@@ -51,7 +51,7 @@ def new_project():
     if name in storage.list_projects():
         console.print(f"[red]{name} already exists[/red]")
         return
-    if name in storage.NOT_PROJECTS:              # (2026-12-20, Claude) e.g. "users": the accounts file
+    if name in storage.NOT_PROJECTS:              # (2026-12-20) e.g. "users": the accounts file
         console.print(f"[red]{name} is a name the app uses itself: pick another[/red]")
         return
     project = Project(name)
@@ -216,14 +216,14 @@ def add_device(project):
             console.print(f"[red]{e}[/red]")
             return False
         return True
-    # (2026-12-19, Claude) add_door_device checks the ID against EVERY device in the project
+    # (2026-12-19) add_door_device checks the ID against EVERY device in the project
     # (before, a device on another door could share it) and syncs the door's stage.
     try:
         project.add_door_device(number, device)
     except ValueError as e:
         console.print(f"[red]{e}[/red]")
         return False
-    # (2026-12-19, Claude) A reader added by hand gets the door contact / lock / REX too,
+    # (2026-12-19) A reader added by hand gets the door contact / lock / REX too,
     # the same rule as the import (importer.add_standard_devices). Any other device: nothing.
     extra = importer.add_standard_devices(project, project.doors[number]) if importer.is_reader(device) else []
     if extra:
@@ -284,7 +284,7 @@ def search_items(project):
 
 
 def ask_reason():
-    """(2026-12-19, Claude, at Joseph's request) Ask WHY something is Constrained: a numbered
+    """(2026-12-19) Ask WHY something is Constrained: a numbered
     list of models.CONSTRAINT_REASONS, then a few optional words. Returns the reason text,
     e.g. "Waiting on another trade: drywall", or None for a bad number (nothing is changed)."""
     for number, reason in enumerate(models.CONSTRAINT_REASONS, start=1):
@@ -355,7 +355,7 @@ def delete_item(project):
     if answer.lower() != "yes":
         console.print("Cancelled.")
         return False
-    # (2026-12-19, Claude) Project.delete_item does the if/elif for every kind, and remembers
+    # (2026-12-19) Project.delete_item does the if/elif for every kind, and remembers
     # the ID so a re-import doesn't bring it back.
     gone = photos.item_photos(item)          # (2026-12-19) its photos (a door's devices' too)
     project.delete_item(item)
@@ -389,7 +389,7 @@ def view_item(project):
         console.print("Notes:")
         for number, note in enumerate(item.notes, start=1):
             console.print(f" {number}. {note}")
-    # (2026-12-19, Claude, at Joseph's request) The dates from step 9: when it was completed,
+    # (2026-12-19) The dates from step 9: when it was completed,
     # and its stage changes, newest first (the same list the GUI's panel shows).
     done_on = item.completed_on()
     if done_on is not None:
@@ -426,7 +426,7 @@ def edit_item(project):
                     project.rename_device(old, new), like a camera.
       rename_door/rename_camera raise ValueError if the new ID is taken: catch, print e,
       return False.
-      (2026-12-19, Claude) Any device, loose or on a door, now goes through
+      (2026-12-19) Any device, loose or on a door, now goes through
       project.rename_device, which checks the new ID against every device. And the rename
       now happens BEFORE the location change, so a refused rename changes nothing.
     - Return True if anything changed, False if both answers were empty.
@@ -448,7 +448,7 @@ def edit_item(project):
     new_id = input(f"ID [{item.item_id}]: ").strip()
     changed = False
 
-    # (2026-12-19, Claude) The rename comes FIRST: it's the only step that can be refused.
+    # (2026-12-19) The rename comes FIRST: it's the only step that can be refused.
     # Before, the location was changed first, so a refused rename (taken ID) returned
     # False but left the new location on the item, to be saved by the next change.
     # gui.py's edit_item_in_project does it in this order too.
@@ -458,7 +458,7 @@ def edit_item(project):
                 project.rename_door(item.item_id, new_id)
             elif isinstance(item, Camera):
                 project.rename_camera(item.item_id, new_id)
-            else:                                  # (2026-12-19, Claude) any device, loose or on
+            else:                                  # (2026-12-19) any device, loose or on
                 project.rename_device(item.item_id, new_id)   # a door: rename_device checks them all
         except ValueError as e:
             console.print(f"[red]{e}[/red]")
@@ -507,7 +507,7 @@ def import_pdf(project):
     for line in importer.format_report(report):
         console.print(line)
 
-    # (2026-12-13, Claude) labels_added: a re-import that only fills in reader labels still counts
+    # (2026-12-13) labels_added: a re-import that only fills in reader labels still counts
     # (2026-12-19) a revised drawing may only change details: that counts too
     changed = len(report["changed"])
     if report["doors_added"] + report["devices_added"] + report["cameras_added"] + report["labels_added"] + changed == 0:  # the + are adding all of these together since they are all integers
@@ -518,7 +518,7 @@ def import_pdf(project):
         console.print("Cancelled.")
         return False
     update = False
-    if changed:                                   # (2026-12-19, Claude) re-importing a revised drawing
+    if changed:                                   # (2026-12-19) re-importing a revised drawing
         update = input(f"Also update the {changed} changed details from the drawing? Type yes to update: "
                        ).strip().lower() == "yes"
 
@@ -543,9 +543,9 @@ def show_report(project):
     console.print(reports.progress_table(items))
     for kind, done, total, percent in reports.kind_progress(items):
         console.print(reports.stages_table(items, kind))
-    # (2026-12-19, Claude) Completions per week, from the step 9 dates.
+    # (2026-12-19) Completions per week, from the step 9 dates.
     console.print(reports.weekly_table(items, models.today()))
-    # (2026-12-19, Claude, at Joseph's request) Why things are constrained, and empty doors.
+    # (2026-12-19) Why things are constrained, and empty doors.
     reasons = reports.constraint_counts(items)
     if reasons:
         console.print("Constrained by:")
@@ -555,7 +555,7 @@ def show_report(project):
     if empty:
         console.print(f"[yellow]Doors with no devices ({len(empty)}): "
                       + ", ".join(door.item_id for door in empty) + "[/yellow]")
-    # (2026-12-19, Claude, at Joseph's request) Cameras by switch closet.
+    # (2026-12-19) Cameras by switch closet.
     closets = reports.closet_progress(items)
     if len(closets) > 1:
         console.print("Cameras by switch closet:")
@@ -577,7 +577,7 @@ def export_report(project, weekly=False):
        Anything but yes -> print "Cancelled." and return False.
     5. count = reports.export_xlsx(project.all_items(), path, project.name)
        Print f"[green]Exported {count} items to {path}[/green]" and return False.
-    (2026-12-19, Claude) weekly=True: the weekly report instead (see weekly_report), named
+    (2026-12-19) weekly=True: the weekly report instead (see weekly_report), named
     "<project> week <monday>" unless another name is typed.
     """
     items = project.all_items()
@@ -586,7 +586,7 @@ def export_report(project, weekly=False):
         return False
     default = weekly_file_stem(project.name) if weekly else project.name
     name = input(f"File name (Enter for {default}): ").strip() or default
-    # (2026-12-19, Claude) The report is an Excel file now (coloured stage cells): .xlsx,
+    # (2026-12-19) The report is an Excel file now (coloured stage cells): .xlsx,
     # and an old ".csv" typed out of habit is swapped for it.
     name = name.removesuffix(".csv")
     if not name.endswith(".xlsx"):
@@ -614,13 +614,13 @@ def weekly_file_stem(project_name):
 
 
 def weekly_report(project):
-    """(2026-12-19, Claude, at Joseph's request) 17) Weekly report: an Excel file for the GC
+    """(2026-12-19) 17) Weekly report: an Excel file for the GC
     with what was completed this week, what's newly constrained, and what's still open.
     The same questions as 14) Export report."""
     return export_report(project, weekly=True)
 
 def move_device(project):
-    """(2026-12-19, Claude, at Joseph's request) Move a device to another door, or make it
+    """(2026-12-19) Move a device to another door, or make it
     loose (Enter for no door). Return True if it moved. Project.move_device does the work and
     raises ValueError for anything wrong: print it and return False, like the other actions."""
     device_id = input("Device ID: ").strip()
@@ -641,7 +641,7 @@ def move_device(project):
 
 
 def set_many_stages(project):
-    """(2026-12-19, Claude, at Joseph's request) Set the stage of many items at once.
+    """(2026-12-19) Set the stage of many items at once.
     Ask a search ("level 2", "dome", Enter for everything) and which kind (doors, devices,
     cameras, or all), show how many match, ask the stage, and ask to confirm with yes.
     models.set_stage_many does the work: a door takes its devices with it (except to
@@ -701,9 +701,9 @@ ACTIONS = {
     "12": import_pdf,
     "13": show_report,
     "14": export_report,
-    "15": move_device,             # (2026-12-19, Claude)
-    "16": set_many_stages,         # (2026-12-19, Claude)
-    "17": weekly_report,           # (2026-12-19, Claude)
+    "15": move_device,             # (2026-12-19)
+    "16": set_many_stages,         # (2026-12-19)
+    "17": weekly_report,           # (2026-12-19)
 }
 
 
@@ -733,7 +733,7 @@ def project_menu(project):
 
 
 def main_menu():
-    """The top-level loop. Finished example: read it before writing your functions."""
+    """The top-level loop. Finished example: read it before writing the other functions."""
     while True:
         console.print("\n[bold][black]Pro[bright_red]X[/bright_red]gress[/black][/bold]", style="bold on bright_white")
         console.print("\n[bold dark_red]Saved projects:[bold /dark_red]")
@@ -756,7 +756,7 @@ def main_menu():
 
 
 if __name__ == "__main__":
-    # (Step 10, Claude) The daily backup (see proxgress/backup.py). Here, not in main_menu,
+    # (Step 10) The daily backup (see proxgress/backup.py). Here, not in main_menu,
     # so check_menu.py never makes one.
     message = backup.auto_backup()
     if message:

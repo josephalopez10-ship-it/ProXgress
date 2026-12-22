@@ -1,5 +1,5 @@
-"""Checks for adding a device from a door's panel (2026-12-21, written by Claude at Joseph's
-request): the door panel's "Add device" button opens the Add item pop-up set to Device, with
+"""Checks for adding a device from a door's panel (2026-12-21):
+the door panel's "Add device" button opens the Add item pop-up set to Device, with
 that door already filled in, and saving goes back to the door. See gui.py's add_dialog(door).
 Run from the ProXgress folder:   python check_door_add.py
 

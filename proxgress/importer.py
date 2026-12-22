@@ -38,14 +38,14 @@ ITEM IDs
         ALARM           -> "LNL-1100-1/017"       (board, then the point on that board)
         VIDEO           -> "0017"                 (camera IDs are already unique)
 
-READER LABELS (added by Claude, 2026-12-13)
+READER LABELS (added 2026-12-13)
     An ACCESS CONTROL row also has a DOOR TYPE (cell 7), e.g. "CFS31X". With the device ID
     it makes the device's label: "CFS31X" + "152" -> "CFS31X-152". A door is named after
     its card reader's label (see models.py, Door.name): "131.2 - CFS31X-152".
     Re-importing a drawing fills in labels on readers that were imported before labels
     existed (counted in report["labels_added"]); a label that's already set is left alone.
 
-STANDARD DOOR DEVICES (added by Claude, 2026-12-13, at Joseph's request)
+STANDARD DOOR DEVICES (added 2026-12-13)
     Every reader door has a door contact and a lock, and a one-reader door also has a
     REX (request-to-exit), whether or not the schedule lists them:
         1 card reader                               -> door contact, lock, REX
@@ -60,7 +60,7 @@ STANDARD DOOR DEVICES (added by Claude, 2026-12-13, at Joseph's request)
     there were. Every door in the project is checked, so a re-import fills in doors
     imported before this rule existed (and puts back one that was deleted).
 
-CHECKING ROWS (added by Claude, 2026-12-19, at Joseph's request)
+CHECKING ROWS (added 2026-12-19)
     Drawing sets have oddities, so every data row is checked before it's imported:
     - A row missing what's needed to make its item (no camera ID; no device ID or device
       type; an ALARM row with no panel board) is SKIPPED and listed in the report under
@@ -71,7 +71,7 @@ CHECKING ROWS (added by Claude, 2026-12-19, at Joseph's request)
       be a typo on the drawing, or a genuine other building: a person should look.
     row_problem() and building_code() do the checking; long lists show the first 10.
 
-RE-IMPORTING A REVISED DRAWING (added by Claude, 2026-12-19, at Joseph's request)
+RE-IMPORTING A REVISED DRAWING (added 2026-12-19)
     When the riser schedule is revised, importing it again shows what changed BEFORE
     anything is applied (both apps import into a copy first, as a preview):
     - "Changed on the drawing": a device's type or label, or a camera's type, switch or
@@ -198,12 +198,12 @@ READER_TYPES = ("CARD READER", "IRIS READER")    # adding one of these by hand b
 
 
 def is_reader(device):
-    """(2026-12-19, Claude) True for a card or iris reader (any capitals)."""
+    """(2026-12-19) True for a card or iris reader (any capitals)."""
     return device.device_type.upper() in READER_TYPES
 
 
 def add_standard_devices(project, door):
-    """(2026-12-19, Claude, at Joseph's request) Give door the standard devices it's missing
+    """(2026-12-19) Give door the standard devices it's missing
     (see standard_devices_needed), with IDs like "131.2-REX", and return the new devices.
     Used when a reader is added BY HAND (main.py's Add device, the GUI's Add item); the
     import does the same thing in its own loop. An ID that's already taken anywhere in the
@@ -222,13 +222,13 @@ def add_standard_devices(project, door):
 
 
 def building_code(row):
-    """(2026-12-19, Claude) A data row's building code, cell 1 (e.g. "BLDG1"), or "".
+    """(2026-12-19) A data row's building code, cell 1 (e.g. "BLDG1"), or "".
     It's the same column in every system's schedule."""
     return clean(row[1]) if len(row) > 1 else ""
 
 
 def row_problem(fields):
-    """(2026-12-19, Claude) Why a parsed row can't be imported, or "" if it's fine.
+    """(2026-12-19) Why a parsed row can't be imported, or "" if it's fine.
         VIDEO with no camera ID                  -> "no camera ID"
         a device with no device ID               -> "no device ID"
         a device with no device type             -> "no device type"
@@ -246,7 +246,7 @@ def row_problem(fields):
 
 
 def describe_row(fields):
-    """(2026-12-19, Claude) A short description of a row for the report, from whatever it
+    """(2026-12-19) A short description of a row for the report, from whatever it
     has: e.g. "ACCESS CONTROL, door 131.2, CARD READER"."""
     parts = [fields["system"]]
     if fields.get("door") and fields["door"] != "N/A":
@@ -313,7 +313,7 @@ def import_rows(project, rows, update_changed=False):
               "not_on_drawing": [],     # (2026-12-19) in the project, not on this drawing
               "previously_deleted": []}  # (2026-12-19) deleted in the app: not added back
 
-    # (2026-12-19, Claude) The building code most data rows have. Counter counts how many
+    # (2026-12-19) The building code most data rows have. Counter counts how many
     # times each value appears; most_common(1) gives [(value, count)] for the top one.
     codes = Counter(building_code(row) for row in rows if parse_row(row) is not None)
     usual_building = codes.most_common(1)[0][0] if codes else ""
@@ -342,7 +342,7 @@ def import_rows(project, rows, update_changed=False):
             report["ignored"] += 1
             continue                              # continue = skip to the NEXT row
 
-        # (2026-12-19, Claude) Check the row before making anything from it.
+        # (2026-12-19) Check the row before making anything from it.
         problem = row_problem(fields)
         if problem:                               # can't make an item from it: skip, say why
             report["skipped_rows"].append(f"{describe_row(fields)}: {problem}")
@@ -547,7 +547,7 @@ def format_report(report):
         lines.insert(2, f"  of those, standard door contacts / locks / REXes: {report['standard_added']}")
     for entry in report["not_on_a_door"]:          # then list each skipped device by name,
         lines.append(f"  {entry}")                # indented so it sits under its heading
-    # (2026-12-19, Claude) The row checks. .get: reports made before this have no such keys.
+    # (2026-12-19) The row checks. .get: reports made before this have no such keys.
     for key, heading in (("skipped_rows", "Rows skipped (missing information)"),
                          ("other_building", "Different building code (imported, check these)"),
                          # (2026-12-19) re-importing a revised drawing

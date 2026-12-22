@@ -1,4 +1,4 @@
-"""Checks for cameras by switch closet and free space (2026-12-19, Claude, at Joseph's request).
+"""Checks for cameras by switch closet and free space (2026-12-19).
 
 Run from the ProXgress folder:   python check_areas.py
 

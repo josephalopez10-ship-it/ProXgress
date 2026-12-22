@@ -1,4 +1,4 @@
-"""Checks for photos on items (2026-12-19, Claude, at Joseph's request).
+"""Checks for photos on items (2026-12-19).
 
 Run from the ProXgress folder:   python check_photos.py
 

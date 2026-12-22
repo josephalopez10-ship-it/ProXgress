@@ -1,4 +1,4 @@
-"""Checks for bulk stage changes (2026-12-19, written by Claude at Joseph's request):
+"""Checks for bulk stage changes (2026-12-19):
 models.set_stage_many / undo_many and main.py's "16) Set stage for many".
 Run from the ProXgress folder:   python check_bulk.py
 

@@ -87,7 +87,7 @@ def shown(app):
 try:
     print("--- the app starts ---")
     check("title", lambda: make_app()[1].title, "ProXgress")
-    # (2026-12-19) The app starts DARK now, at Joseph's request (was light).
+    # (2026-12-19) The app starts DARK now (was light).
     check("starts in dark mode, the button offers light", lambda: (make_app()[1].theme_mode,
           make_app()[0].theme_button.icon), (ft.ThemeMode.DARK, ft.Icons.LIGHT_MODE))
     check("starts on Projects", lambda: make_app()[0].rail.selected_index, 0)
@@ -466,7 +466,7 @@ try:
     check("Back at the first stage does nothing (no crash, stays 0)", lambda: after("back_stage")[:2], (0, 0))
     check("Next then Back -> where it started", lambda: after("next_stage", "back_stage", start=1)[:2], (1, 1))
 
-    print("\n--- camera names (added by Claude, 2026-12-13) ---")
+    print("\n--- camera names (added 2026-12-13) ---")
 
     def camera_named():
         app, page = items_page()
@@ -479,7 +479,7 @@ try:
     check("a camera's row and panel show KBO-<ID>; searching that finds it", camera_named,
           ("KBO-CAM-1", "KBO-CAM-1"))
 
-    print("\n--- Constrained (added by Claude, 2026-12-13) ---")
+    print("\n--- Constrained (added 2026-12-13) ---")
 
     def pick_reason(page, reason="No power", detail=""):
         """(2026-12-19) The "Why is it constrained?" pop-up is open: pick reason, type detail,
@@ -557,7 +557,7 @@ try:
     check("Constrained chip: constrained items, and doors with a constrained device", constrained_chip,
           ["2", "CAM-1"])
 
-    print("\n--- 8d: the rest of the panel (written for you) ---")
+    print("\n--- 8d: the rest of the panel ---")
 
     def noted():
         app, page = items_page()
@@ -657,7 +657,7 @@ try:
     check("page past the end -> ValueError",
           raises(str(PDF), "5"), ("ValueError", "no page 5: the PDF has 2 pages"))
 
-    print("\n--- 8e: the import pop-up (read_pdf, written for you, uses your preview_import) ---")
+    print("\n--- 8e: the import pop-up (read_pdf, uses preview_import) ---")
 
     def read(app, path, page_text=""):
         """Open the pop-up, fill it in and click Read PDF, as a user would."""
@@ -1286,7 +1286,7 @@ try:
         return app.project.name if app.project else None
     check("deleting a DIFFERENT project keeps the open one open", other_one_deleted, "ALPHA")
 
-    print("\n--- doors and their devices (added by Claude, 2026-12-13) ---")
+    print("\n--- doors and their devices (added 2026-12-13) ---")
     # Devices on a door have no row of their own: they're listed in their door's panel.
 
     def labelled_app():
@@ -1393,7 +1393,7 @@ try:
     check("row subtitle counts devices (and skips blanks)", device_count_subtitle,
           ("Door · Roof · 2 devices", "Door · Hall · ⚠ no devices"))   # (2026-12-19) flagged
 
-    print("\n--- a door's stage follows its devices (added by Claude, 2026-12-13) ---")
+    print("\n--- a door's stage follows its devices (added 2026-12-13) ---")
 
     def arrow_to_complete():
         app, page = items_page()
@@ -1493,7 +1493,7 @@ try:
         return app.phone, page.navigation_bar is app.nav_bar
     check("an app that OPENS narrow starts in the phone layout", opens_narrow, (True, True))
 
-    print("\n--- 8j: the bottom bar (written for you) ---")
+    print("\n--- 8j: the bottom bar ---")
 
     def bottom_bar_clicked():
         app, page = make_app()
@@ -1546,7 +1546,7 @@ try:
           lambda: (lambda a: (row_for(a, "2").on_click(None), items_layout(a))[1])(items_page()[0]),
           (True, True, True, 360, False))
 
-    print("\n--- blank detail lines and phone dashboard cards (2026-12-13, written for you) ---")
+    print("\n--- blank detail lines and phone dashboard cards (2026-12-13) ---")
     check("is_blank_line: nothing after the label", lambda: gui.is_blank_line("Location: "), True)
     check("is_blank_line: 'none' (any case)",
           lambda: (gui.is_blank_line("Switch: none"), gui.is_blank_line("Switch: None")), (True, True))
@@ -1575,7 +1575,7 @@ try:
     check("wide: 260 px cards in a wrapping Row", lambda: dashboard_cards(1280), ("Row", [260]))
     check("phone: full-width cards in a Column", lambda: dashboard_cards(390), ("Column", [None]))
 
-    print("\n--- step 9: dates in the GUI (written for you; the last two need your 9a-9e) ---")
+    print("\n--- step 9: dates in the GUI (the last two need 9a-9e) ---")
     from datetime import date
     from proxgress import models
     check("short_date: text or a date", lambda: (gui.short_date("2026-12-07"), gui.short_date(date(2027, 1, 1))),
@@ -1626,7 +1626,7 @@ try:
     check("dashboard: 'Completed this week' line (needs 9c-9e)", week_line,
           "Completed this week (since Mon 7 Dec 2026): 0\nCompleted last week: 1")
 
-    print("\n--- step 10: Back up now (written for you; the click needs your 10a-10b) ---")
+    print("\n--- step 10: Back up now (the click needs 10a-10b) ---")
 
     def backup_button(app):
         right = shown(app)[0].controls[1].controls          # the buttons beside "Projects"
@@ -1643,7 +1643,7 @@ try:
     check("clicking it backs up the projects (into the TEST folder) and says so", backup_clicked,
           (1, ["ALPHA.json", "BETA.json"], True))
 
-    print("\n--- a reader added by hand brings the standard devices (2026-12-19, written for you) ---")
+    print("\n--- a reader added by hand brings the standard devices (2026-12-19) ---")
 
     def reader_added():
         app, page = alpha_app()
@@ -1657,7 +1657,7 @@ try:
     check("Add item: a card reader on door 2 -> contact, lock and REX, and a message", reader_added,
           (["R-9", "2-DC", "2-LOCK", "2-REX"], "Also added: 2-DC, 2-LOCK, 2-REX"))
 
-    print("\n--- moving a device in the GUI (2026-12-19, written for you) ---")
+    print("\n--- moving a device in the GUI (2026-12-19) ---")
 
     def move_button(app):
         top = app.detail.content.controls[0].controls[1].controls
@@ -1682,7 +1682,7 @@ try:
     check("Move to a door that doesn't exist: the error stays in the pop-up", lambda: moved_in_gui("9")[2],
           "no door 9")
 
-    print("\n--- dashboard: completed per week (2026-12-19, written for you) ---")
+    print("\n--- dashboard: completed per week (2026-12-19) ---")
 
     def weekly_chart():
         app, page = make_app()
@@ -1702,7 +1702,7 @@ try:
     check("the last card: 8 weeks, current week on the right, counts and dates", weekly_chart,
           ("Completed per week", 8, ["0", "1", "0"], ["30\nNov", "7\nDec"]))
 
-    print("\n--- Select mode: bulk stage changes (2026-12-19, written for you) ---")
+    print("\n--- Select mode: bulk stage changes (2026-12-19) ---")
 
     def selecting():
         app, page = items_page()

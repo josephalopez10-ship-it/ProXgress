@@ -212,7 +212,7 @@ check("door device: still no location question", scenario(main.edit_item, ["CR-1
 check("view_item shows a loose device", scenario(main.view_item, ["DB-01"],
       lambda p, r, o: "Security office" in o), True)
 
-print("\n--- device IDs are unique across the whole project (2026-12-19, written by Claude) ---")
+print("\n--- device IDs are unique across the whole project (2026-12-19) ---")
 
 
 def two_doors():
@@ -275,7 +275,7 @@ check("main.py edit_item: a refused rename changes NOTHING (not even the locatio
                lambda p, r, o: (r, p.devices["DB-01"].location)),
       (False, "Security office"))
 
-print("\n--- moving a device (2026-12-19, written by Claude) ---")
+print("\n--- moving a device (2026-12-19) ---")
 
 
 def moved(to):

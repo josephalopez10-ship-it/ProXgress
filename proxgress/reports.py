@@ -60,10 +60,10 @@ KINDS = {"Door": Door, "Device": Device, "Camera": Camera}
 
 CSV_HEADER = ["ID", "Type", "Camera code", "Location", "Door", "Stage", "Complete",
               "Completed on", "Notes"]
-# (Step 7 added a "CAD ID" column; removed 2026-12-19 with CAD IDs, at Joseph's request.)
-# (2026-12-13, Claude, at Joseph's request) "Camera code" after "Type": KBO, KBW... for a
+# (Step 7 added a "CAD ID" column; removed 2026-12-19 with CAD IDs.)
+# (2026-12-13) "Camera code" after "Type": KBO, KBW... for a
 # camera, "" for anything else.
-# (2026-12-19, Claude, at Joseph's request) "Completed on" after "Complete": the date it was
+# (2026-12-19) "Completed on" after "Complete": the date it was
 # completed, as 2026-12-19 (Excel and Google Sheets read that as a date), or "" if it isn't
 # complete or was completed before step 9 (no date was kept then). 9 values in all.
 
@@ -130,7 +130,7 @@ def own_constraint(item):
 
 
 def constraint_counts(items):
-    """(2026-12-19, Claude, at Joseph's request) How many items are blocked by each reason,
+    """(2026-12-19) How many items are blocked by each reason,
     most first: [("No power", 12), ("Waiting on another trade", 5), ...]. Reasons with
     nothing blocked are left out. Ties keep the order of CONSTRAINT_REASONS.
     reason_group (models.py) puts "Waiting on another trade: drywall" with its reason."""
@@ -183,7 +183,7 @@ def completed_between(items, start, end):
 
 
 def weekly_completions(items, day, weeks=8):
-    """(2026-12-19, Claude, at Joseph's request) How many items were completed in each of
+    """(2026-12-19) How many items were completed in each of
     the last `weeks` weeks, oldest first, ending with the week `day` is in:
         [(date(2026, 10, 26), 0), ..., (date(2026, 12, 14), 12)]    (each week's Monday, count)
     Built from week_start (9d) and completed_between (9e). The current week only counts up
@@ -198,7 +198,7 @@ def weekly_completions(items, day, weeks=8):
 
 
 def weekly_table(items, day, weeks=8):
-    """(2026-12-19, Claude) A rich Table "Completed per week" for the terminal's report:
+    """(2026-12-19) A rich Table "Completed per week" for the terminal's report:
     one row per week, with a bar of # marks (scaled so the busiest week has 30)."""
     rows = weekly_completions(items, day, weeks)
     most = max(count for monday, count in rows) or 1     # "or 1": never divide by zero
@@ -237,7 +237,7 @@ def item_row(item):
     # (2026-12-13) The camera's type code (KBO, KBW...). Doors and devices have no
     # camera_type, so they get "" (the same isinstance idea as door above).
     code = item.camera_type if isinstance(item, Camera) else ""
-    # (2026-12-19, Claude) completed_on() (step 9c) gives a date or None. A date becomes text
+    # (2026-12-19) completed_on() (step 9c) gives a date or None. A date becomes text
     # with isoformat(); None becomes "". Both cases in one line with "if ... else".
     done_on = item.completed_on()
     completed = done_on.isoformat() if done_on is not None else ""
@@ -289,13 +289,13 @@ def stages_table(items, kind):
     return table
 
 # ---------------------------------------------------------------------------------------
-# THE EXCEL REPORT (2026-12-19, Claude, at Joseph's request)
+# THE EXCEL REPORT (2026-12-19)
 #
 # A CSV file is plain text: it can't hold colours. So Export now writes an Excel file
 # (.xlsx) with the openpyxl package. Excel, LibreOffice and Google Sheets all open it.
 #
 #     All items every door with its stage, its devices (and theirs) under it, then loose
-#               devices, then cameras. The file opens on this tab. (Added at Joseph's request.)
+#               devices, then cameras. The file opens on this tab. (Added .)
 #     Summary   the project, the date, progress per type, and how many of each stage
 #     Doors     Door | Reader label | Location | Devices | Stage | Completed on | Photos | Notes
 #     Devices   Door | Device | Type | Label | Location | Stage | Completed on | Photos | Notes
@@ -436,7 +436,7 @@ def fill_item_sheet(ws, header, rows):
     set_printing(ws)
 
 
-# (2026-12-19, Claude, at Joseph's request) CAMERAS BY SWITCH CLOSET.
+# (2026-12-19) CAMERAS BY SWITCH CLOSET.
 # A camera's switch name has three parts joined by "-":  ABC12-XX12.34.A1-A1ABC123
 # The MIDDLE part names the telecom closet the switch is in, so cameras can be grouped by
 # it, the "progress by area" the drawings don't otherwise give. (Door numbers don't mean
@@ -537,7 +537,7 @@ DOOR_FILL = PatternFill("solid", fgColor="E4E6EA")                  # a door's r
 
 
 def all_rows(items):
-    """(2026-12-19, Claude, at Joseph's request: "I still want to see doors and their stage,
+    """(2026-12-19: "I still want to see doors and their stage,
     devices and their stages, cameras and their stages") The rows of the All items tab, in
     the order you'd walk the job. Each row is (what kind of row, [values]):
 
@@ -622,7 +622,7 @@ def export_xlsx(items, path, title="ProXgress"):
 
 
 # ---------------------------------------------------------------------------------------
-# THE WEEKLY REPORT (2026-12-19, Claude, at Joseph's request)
+# THE WEEKLY REPORT (2026-12-19)
 #
 # One tab, "This week", for the GC or PM: what changed since Monday.
 #     Completed this week (12)        every item completed Monday..today, with the date

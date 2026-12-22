@@ -219,7 +219,7 @@ try:
           lambda: reports.completed_between(sample(), date(2027, 1, 1), date(2027, 1, 31)), [])
     check("no items -> []", lambda: reports.completed_between([], date(2026, 12, 7), date(2026, 12, 13)), [])
 
-    print("\n--- weekly_completions (2026-12-19, written by Claude) ---")
+    print("\n--- weekly_completions (2026-12-19) ---")
     check("8 weeks, oldest first, the last is this week (up to today)",
           lambda: [(m.isoformat(), n) for m, n in reports.weekly_completions(sample(), date(2026, 12, 13))][-3:],
           [("2026-11-23", 0), ("2026-11-30", 1), ("2026-12-07", 3)])

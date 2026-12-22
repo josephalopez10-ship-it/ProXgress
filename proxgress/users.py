@@ -1,4 +1,4 @@
-"""Sign-in accounts for the web version (2026-12-19, written by Claude at Joseph's request).
+"""Sign-in accounts for the web version (2026-12-19).
 
 WHY
     The web version (gui.py through a phone's browser) lets anyone on the network open the

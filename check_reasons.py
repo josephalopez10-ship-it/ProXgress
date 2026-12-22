@@ -1,4 +1,4 @@
-"""Checks for reasons on Constrained items (2026-12-19, written by Claude at Joseph's request):
+"""Checks for reasons on Constrained items (2026-12-19):
 models.constrain / blocked_by / restore_stage / reason_group / with_detail, saving and loading
 the reason, set_stage_many with a reason (and its Undo), reports.constraint_counts and
 empty_doors, and main.py's "16) Set stage for many" asking why.

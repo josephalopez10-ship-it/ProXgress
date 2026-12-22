@@ -1,5 +1,5 @@
 """
-Photos on items (2026-12-19, Claude, at Joseph's request).
+Photos on items (2026-12-19).
 
 A crew member takes a photo on their phone (or picks one), and it's attached to a door,
 device or camera. The app shrinks it and keeps it with the job data:

@@ -144,7 +144,7 @@ try:
           lambda: old(1, names=["2027-01-02_0900", "2026-12-31_2300", "2027-01-01_0000"]),
           ["2026-12-31_2300", "2027-01-01_0000"])
 
-    print("\n--- written for you: prune_backups and auto_backup (need 10a-10d) ---")
+    print("\n--- prune_backups and auto_backup (need 10a-10d) ---")
 
     def pruned():
         root = backups_in(fresh("p1"), *NAMES)

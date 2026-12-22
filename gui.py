@@ -44,11 +44,11 @@ STEP 8j (done): the phone layout: is_phone, on_resize and fit_items_page
     (see PHONE LAYOUT at the end of this docstring).
 STEP 9 (set up 2026-12-13): dates on stage changes. Your part is in models.py (9a-9c)
     and reports.py (9d-9e); check_history.py checks it. This file only SHOWS the dates
-    (written by Claude): a History list in the detail panel (history_lines, short_date) and
+    : a History list in the detail panel (history_lines, short_date) and
     "Completed this week / last week" on the dashboard (week_text).
 STEP 10 (set up 2026-12-19): backups. Your part is in proxgress/backup.py (10a-10d);
     check_backup.py checks it. Here: the Back up now button (backup_now) and the daily
-    backup in main() at the bottom of this file (written by Claude).
+    backup in main() at the bottom of this file.
     Checks: python check_gui.py    (no window opens; it uses a fake page)
     Run the real app: python gui.py
 
@@ -94,7 +94,7 @@ CONTROLS THAT CHANGE AS YOU USE THEM (step 8c)
 
     That way there's ONE place (refresh_items) that redraws the list, however you got there.
 
-DOORS AND THEIR DEVICES (added by Claude, 2026-12-13, at Joseph's request)
+DOORS AND THEIR DEVICES (added 2026-12-13)
     Doors are named "<number> - <card reader label>", e.g. "131.2 - CFS31X-152" (see
     Door.name in models.py; the label comes from the riser schedule's DOOR TYPE + DEVICE ID).
     A device ON a door has no row of its own in the Items list: it lives in its door's
@@ -132,13 +132,13 @@ IMPORTING A PDF (step 8e)
     NEW IDEA: a job that takes a long time. Reading 18 schedule pages takes over a minute.
     A handler that just did the work would freeze the window for all that time: no
     redraws, no clicks, the operating system may even call it "not responding". So the
-    handler (read_pdf, written for you) is an ASYNC method, and hands the slow part to a
+    handler (read_pdf) is an ASYNC method, and hands the slow part to a
     separate thread:
 
         rows, report = await asyncio.to_thread(self.preview_import, path, page_text)
 
     "await" means: pause this handler until the thread finishes, and keep the window
-    working meanwhile (the spinner keeps spinning). Your preview_import is an ordinary
+    working meanwhile (the spinner keeps spinning). preview_import is an ordinary
     function: it doesn't need to know it runs in a thread.
 
 EXPORTING A CSV (step 8f)
@@ -152,7 +152,7 @@ EXPORTING A CSV (step 8f)
     NEW IDEA: asking "are you sure?" with the SAME button. The terminal asked a second
     question ("Type yes to replace it"). A pop-up can't wait for an answer like input()
     does: a handler runs and finishes. So when the file already exists, save_export
-    doesn't write anything; it calls ask_replace (written for you), which shows a warning,
+    doesn't write anything; it calls ask_replace, which shows a warning,
     turns the button into "Replace" and sets self.replace_ok = True. The NEXT click runs
     save_export again, and this time self.replace_ok says "the user has seen the warning".
 
@@ -270,13 +270,13 @@ FILTERS = {"All": "All", "Door": "Doors", "Device": "Loose devices", "Camera": "
            "Not complete": "Not complete", "Constrained": "Constrained"}   # filter key -> the chip's label
 KIND_ICONS = {"Door": ft.Icons.DOOR_FRONT_DOOR, "Device": ft.Icons.SENSORS, "Camera": ft.Icons.VIDEOCAM}
 PAGE_SIZE = 100     # rows per page on the Items page (a big job has thousands). Was
-                    # SHOW_LIMIT = 200 with no way past it; pages added 2026-12-19 (Claude).
+                    # SHOW_LIMIT = 200 with no way past it; pages added 2026-12-19.
 PHONE_WIDTH = 700   # step 8j: a window narrower than this (in pixels) gets the phone layout
                     # (phones are about 360-430 wide; a small laptop window is still 800+)
 
 
 def short_date(text):
-    """(Step 9, Claude) "2026-12-07" -> "Mon 7 Dec 2026", for history lines and the dashboard.
+    """(Step 9) "2026-12-07" -> "Mon 7 Dec 2026", for history lines and the dashboard.
     Also takes a date object. strftime turns a date into text using codes: %a = short day
     name, %b = short month name, %Y = the year. d.day is the day number without a leading 0."""
     d = date.fromisoformat(text) if isinstance(text, str) else text
@@ -284,7 +284,7 @@ def short_date(text):
 
 
 def history_lines(item, most=5):
-    """(Step 9, Claude) The item's last few stage changes, NEWEST first, as text:
+    """(Step 9) The item's last few stage changes, NEWEST first, as text:
         ["Tue 15 Dec 2026 · Complete", "Sun 13 Dec 2026 · In progress"]
     [-most:] takes the last `most` entries; reversed() walks them backwards."""
     # (2026-12-19) An entry may have a 3rd item, who made the change: shown after the stage.
@@ -294,7 +294,7 @@ def history_lines(item, most=5):
 
 def is_blank_line(line):
     """True for a details() line with no real value after its label, e.g. "Location: " or
-    "Switch: none". The panel hides these (2026-12-13, Claude).
+    "Switch: none". The panel hides these (2026-12-13).
         is_blank_line("Location: ")      -> True
         is_blank_line("Switch: none")    -> True
         is_blank_line("Location: Lobby") -> False
@@ -344,7 +344,7 @@ def export_file_name(text, project_name):
         export_file_name("week2.xlsx", "ALPHA")  -> "week2.xlsx"    (not .xlsx.xlsx)
         export_file_name("week3.csv", "ALPHA")   -> "week3.xlsx"    (an old habit: .csv swapped)
 
-    (2026-12-19, Claude, at Joseph's request: the report is now an Excel file with coloured
+    (2026-12-19: the report is now an Excel file with coloured
     stage cells, so ".csv" became ".xlsx". removesuffix(".csv") takes ".csv" off the end if
     it's there, and does nothing if it isn't.)
 
@@ -358,7 +358,7 @@ def export_file_name(text, project_name):
 
 
 
-# ---------- The web version: several phones at once (2026-12-19, Claude, at Joseph's request) ----------
+# ---------- The web version: several phones at once (2026-12-19) ----------
 # In the web version every browser that connects gets its own ProXgressApp, but they all run
 # in ONE Python program. If each loaded its own copy of a project, two phones saving would
 # overwrite each other's changes (the last save wins). So in the web version they SHARE one
@@ -367,7 +367,7 @@ def export_file_name(text, project_name):
 # Flet's way to send a message to the other sessions).
 SHARED_PROJECTS = {}            # (folder, project name) -> Project
 
-# (2026-12-19, Claude) PHOTOS FROM A PHONE'S BROWSER travel to the server over the app's
+# (2026-12-19) PHOTOS FROM A PHONE'S BROWSER travel to the server over the app's
 # own live connection (pick_files(with_data=True)). That connection refuses any single
 # message over 16 MB, and a full-resolution phone photo can be bigger, so the web server
 # is started with a 128 MB limit (raise_message_limit, below). Flet's separate HTTP upload
@@ -376,7 +376,7 @@ MESSAGE_LIMIT = 128 * 1024 * 1024    # several photos picked at once come as ONE
 SAVE_LOCK = threading.Lock()
 FAILED_SIGN_INS = {}            # name -> (wrong tries in a row, time.time() of the last one)
 MAX_TRIES, LOCKOUT_SECONDS = 5, 300
-# (2026-12-20, Claude, at Joseph's request) SIGN-IN EXPIRY. A phone's sign-in now ends by
+# (2026-12-20) SIGN-IN EXPIRY. A phone's sign-in now ends by
 # itself: SIGN_IN_HOURS after signing in, or as soon as that account is removed or its
 # password changed (python -m proxgress.users ...). Every CHECK_SECONDS each signed-in
 # phone asks sign_in_problem(); if there's a reason, it's sent back to the sign-in screen
@@ -428,7 +428,7 @@ class ProXgressApp:
         page.title = "ProXgress"
         page.theme = theme.light_theme()
         page.dark_theme = theme.dark_theme()
-        page.theme_mode = ft.ThemeMode.DARK   # (2026-12-19, at Joseph's request) dark to start with
+        page.theme_mode = ft.ThemeMode.DARK   # (2026-12-19) dark to start with
         page.padding = 0            # no gap round the window's edge: the menu touches the side
 
         # The moon/sun button. Kept on self so toggle_theme can change its icon later.
@@ -588,7 +588,7 @@ class ProXgressApp:
         names = storage.list_projects(self.folder)
         # The title on the left, the New project button on the right (SPACE_BETWEEN pushes
         # them to opposite ends of the Row).
-        # (Step 10, Claude) "Back up now" beside New project; wrap=True so on a phone they
+        # (Step 10) "Back up now" beside New project; wrap=True so on a phone they
         # drop under the title instead of squashing it.
         header = ft.Row([ft.Text("Projects", size=28, weight=ft.FontWeight.BOLD),
                          ft.Row([ft.OutlinedButton("Back up now", icon=ft.Icons.BACKUP,
@@ -605,8 +605,8 @@ class ProXgressApp:
         self.set_content(header, *[self.project_tile(name) for name in names])
 
     def backup_now(self, e):
-        """(Step 10, Claude) The Back up now button: a backup even if there's one today
-        already (e.g. before a big import), then remove the oldest. Uses Joseph's
+        """(Step 10) The Back up now button: a backup even if there's one today
+        already (e.g. before a big import), then remove the oldest. Uses
         make_backup (10b) through the same pieces auto_backup uses."""
         root = backup.backup_root_for(self.folder)
         try:
@@ -835,7 +835,7 @@ class ProXgressApp:
             self.set_content(*top, ft.Text("No items yet. Click Import PDF to read them from a drawing set."))
             return
         if self.phone:
-            # (2026-12-13, Claude) On a phone a 260 px card leaves an empty strip on the
+            # (2026-12-13) On a phone a 260 px card leaves an empty strip on the
             # right, so drop the fixed width and stack the cards in a Column that stretches
             # each one across the screen. on_resize redraws this page when the layout flips.
             for card in cards:
@@ -854,7 +854,7 @@ class ProXgressApp:
         )
 
     def attention_card(self, items):
-        """(2026-12-19, Claude, at Joseph's request) "Needs attention": how many items are
+        """(2026-12-19) "Needs attention": how many items are
         Constrained for each reason (reports.constraint_counts), as purple bars, and how many
         doors have no devices (reports.empty_doors). Click the purple button to see them all
         in the Items list (the Constrained filter)."""
@@ -875,9 +875,9 @@ class ProXgressApp:
         return ft.Card(content=ft.Container(padding=20, content=ft.Column([title, *rows], spacing=8)))
 
     def space_line(self):
-        """(2026-12-19, Claude) "Space left on the Pi: 41.2 GB", in red with a warning when it's
+        """(2026-12-19) "Space left on the Pi: 41.2 GB", in red with a warning when it's
         under storage.LOW_SPACE (photos fill the card; a full card makes saving fail).
-        (2026-12-21, at Joseph's request) Admins only (and the desktop window): crew see
+        (2026-12-21) Admins only (and the desktop window): crew see
         nothing, except the red warning when space runs low, since their photos would stop.
         For crew it's an empty, hidden Container (no number in it at all), so the dashboard
         keeps the same layout for everyone."""
@@ -892,7 +892,7 @@ class ProXgressApp:
         return ft.Text(f"Space left on the Pi: {storage.space_text(free)}", size=12, italic=True)
 
     def closet_card(self, items):
-        """(2026-12-19, Claude, at Joseph's request) "Cameras by switch closet": one line per
+        """(2026-12-19) "Cameras by switch closet": one line per
         closet (the middle part of the switch name, reports.camera_closet) with its progress.
         Tap a line to see that closet's cameras. Returned as a list ([] = no card) because a
         job with no cameras, or all on one closet, has nothing to show."""
@@ -928,9 +928,9 @@ class ProXgressApp:
         self.go_to(2)
 
     def week_text(self, items):
-        """(Step 9, Claude) Two lines:  "Completed this week (since Mon 7 Dec 2026): 12"
+        """(Step 9) Two lines:  "Completed this week (since Mon 7 Dec 2026): 12"
                                          "Completed last week: 30"
-        Uses Joseph's week_start (9d) and completed_between (9e). A week is Monday-Sunday.
+        Uses week_start (9d) and completed_between (9e). A week is Monday-Sunday.
         Items completed before step 9 have no date, so they're in neither count."""
         day = models.today()
         start = reports.week_start(day)
@@ -991,7 +991,7 @@ class ProXgressApp:
         ])
 
     def weekly_card(self, items, weeks=8):
-        """(2026-12-19, Claude, at Joseph's request) "Completed per week": a column chart of the
+        """(2026-12-19) "Completed per week": a column chart of the
         last 8 weeks (reports.weekly_completions), the current week on the right.
         Flet 1.1 has no chart control built in, so each column is drawn from plain controls:
             a Column of [the count, a coloured Container as tall as the count, the week's date]
@@ -1040,17 +1040,17 @@ class ProXgressApp:
             value=self.search_text, hint_text="Search by number, ID, label or location",
             prefix_icon=ft.Icons.SEARCH, dense=True,
             # The rounded outline. (Was border_radius=24, which Flet 1.0 deprecated and
-            # 1.3 removes; fixed 2026-12-13 by Claude.)
+            # 1.3 removes; fixed 2026-12-13.)
             border=ft.OutlineInputBorder(border_radius=24),
             on_change=self.on_search,          # runs on EVERY key you type
         )
         self.chips = ft.Row([self.filter_chip(key) for key in FILTERS], wrap=True, spacing=8)
         self.count_text = ft.Text()                            # filled in by refresh_items
-        # (2026-12-19, Claude) Select mode: tick several rows, then set all their stages at once.
+        # (2026-12-19) Select mode: tick several rows, then set all their stages at once.
         # The Select button sits beside the count; the bar under them appears in Select mode.
         self.select_button = ft.TextButton("Select", icon=ft.Icons.CHECKLIST, on_click=self.toggle_selecting)
         self.bulk_bar = ft.Column(spacing=8, visible=False)    # filled in by refresh_bulk_bar
-        # (2026-12-19, Claude) Pages: < Page 2 of 29 >. Hidden when everything fits on one page.
+        # (2026-12-19) Pages: < Page 2 of 29 >. Hidden when everything fits on one page.
         self.prev_button = ft.IconButton(ft.Icons.CHEVRON_LEFT, tooltip="Previous page",
                                          on_click=lambda e: self.go_to_page(self.page_number - 1))
         self.next_button_page = ft.IconButton(ft.Icons.CHEVRON_RIGHT, tooltip="Next page",
@@ -1102,7 +1102,7 @@ class ProXgressApp:
     def refresh_items(self):
         """Redraw the list from self.search_text and self.filter. Every change ends here."""
         found = self.matching_items()
-        # (2026-12-19, Claude) Only ONE PAGE of rows is drawn, so a job with thousands of items
+        # (2026-12-19) Only ONE PAGE of rows is drawn, so a job with thousands of items
         # stays quick. Page 0 is found[0:100], page 1 is found[100:200], and so on.
         # -(-a // b) is "a divided by b, rounded UP": 250 items -> 3 pages. max(1, ...): an
         # empty list still has one (empty) page.
@@ -1206,7 +1206,7 @@ class ProXgressApp:
         # there without ever asking None for a .door (which would be an error).
         open_here = item is self.selected or (
             isinstance(self.selected, Device) and self.selected.door is item)
-        # (2026-12-19, Claude) Select mode: a tick box instead of the icon, and a tap ticks the
+        # (2026-12-19) Select mode: a tick box instead of the icon, and a tap ticks the
         # row instead of opening it. "item in self.chosen" compares objects, like "is".
         if self.selecting:
             return ft.ListTile(
@@ -1229,7 +1229,7 @@ class ProXgressApp:
             selected=open_here
         )
 
-    # ---------- Select mode: bulk stage changes (2026-12-19, Claude, at Joseph's request) ----------
+    # ---------- Select mode: bulk stage changes (2026-12-19) ----------
     def toggle_selecting(self, e):
         """The Select / Done button: turn Select mode on or off. Turning it on closes the panel
         (a tap now ticks a row instead of opening it); turning it off forgets the ticks."""
@@ -1259,7 +1259,7 @@ class ProXgressApp:
         self.refresh_items()
 
     def go_to_page(self, number):
-        """(2026-12-19, Claude) The < and > buttons: show another page of the list, from the top."""
+        """(2026-12-19) The < and > buttons: show another page of the list, from the top."""
         self.page_number = max(0, number)      # refresh_items keeps it below the last page
         self.refresh_items()
         # Back to the top row of the new page. scroll_to is async in Flet 1.1 (it waits for the
@@ -1328,7 +1328,7 @@ class ProXgressApp:
 
     # ---------- Detail panel (step 8d) ----------
     def as_me(self):
-        """(2026-12-19, Claude) Wrap a change in  with self.as_me():  so its history entries
+        """(2026-12-19) Wrap a change in  with self.as_me():  so its history entries
         record who made it: the signed-in name in the web version, none in the desktop window
         (see changes_by in models.py)."""
         return models.changes_by(self.user or "")
@@ -1369,7 +1369,7 @@ class ProXgressApp:
         # (2026-12-13) "Devices:" is shown as a proper list below, and a door device's
         # "Door:" is the link in the top-left corner instead.
         # is_blank_line also drops lines with nothing to say, like "Location: " or
-        # "Switch: none" (2026-12-13, Claude). The terminal app still shows them.
+        # "Switch: none" (2026-12-13). The terminal app still shows them.
 
         # One stage_step per stage, top to bottom. enumerate gives each stage's index (0, 1, 2...).
         # Step 8i: each one sits in a clickable Container (ink = the ripple when it's tapped).
@@ -1424,13 +1424,13 @@ class ProXgressApp:
             devices += [self.device_tile(device) for device in item.devices]   # += adds a list's items on the end
             if not item.devices:
                 devices.append(ft.Text("No devices on this door.", italic=True, size=14))
-            # (2026-12-21, Claude, at Joseph's request) Add a device straight onto this door:
+            # (2026-12-21) Add a device straight onto this door:
             # the Add item pop-up, set to Device with this door filled in (add_device_to_door).
             devices.append(ft.TextButton("Add device", icon=ft.Icons.ADD,
                                          tooltip=f"Add a device to door {item.item_id}",
                                          on_click=lambda e, door=item: self.add_dialog(e, door)))
 
-        # (2026-12-19, Claude) A device gets a Move button (to another door, or off its door).
+        # (2026-12-19) A device gets a Move button (to another door, or off its door).
         move_button = []
         if isinstance(item, Device):
             move_button = [ft.IconButton(ft.Icons.SWAP_HORIZ, tooltip="Move to another door",
@@ -1462,7 +1462,7 @@ class ProXgressApp:
                     ft.IconButton(ft.Icons.SEND, tooltip="Add note", on_click=self.add_note)]),
             ft.Divider(),
             *self.photo_section(item),         # (2026-12-19) Photos: thumbnails + Add photo
-            # (Step 9, Claude) When each stage was reached, newest first. Empty until step 9a
+            # (Step 9) When each stage was reached, newest first. Empty until step 9a
             # works, and for changes made before step 9 (no dates were kept then).
             ft.Divider(),
             ft.Text("History", weight=ft.FontWeight.BOLD),
@@ -1535,7 +1535,7 @@ class ProXgressApp:
 
     def mark_constrained(self, e):
         """(2026-12-13) The Constrained button: mark the open item blocked, with Undo.
-        (2026-12-19, Claude, at Joseph's request) It asks WHY first (reason_dialog)."""
+        (2026-12-19) It asks WHY first (reason_dialog)."""
         item = self.selected
         self.reason_dialog(f"Why is {item.name} constrained?",
                            lambda reason: self.constrain_item(item, reason), item.constraint)
@@ -1550,7 +1550,7 @@ class ProXgressApp:
         self.refresh_items()
         self.offer_undo(f"{item.name}: Constrained ({reason or 'no reason given'})", item, old, old_reason)
 
-    # ---------- Why is it constrained? (2026-12-19, Claude, at Joseph's request) ----------
+    # ---------- Why is it constrained? (2026-12-19) ----------
     def reason_dialog(self, title, on_save, current=""):
         """A pop-up to pick why something is Constrained (models.CONSTRAINT_REASONS), with a
         box for a few more words. Save calls on_save(reason text), e.g.
@@ -1604,7 +1604,7 @@ class ProXgressApp:
         self.show_detail()                     # a new, empty note box and the new note in the list
         self.page.update()
 
-    # ---------- photos (2026-12-19, Claude, at Joseph's request) ----------
+    # ---------- photos (2026-12-19) ----------
     # Crew and admins can both add and delete photos. Newest first, no limit. The files live
     # in data/photos/<project>/ (proxgress/photos.py); the item keeps one entry per photo.
 
@@ -1805,7 +1805,7 @@ class ProXgressApp:
     def next_stage(self, e):
         """STEP 8d. The big button's handler: move the open item on one stage.
         The four steps (see CHANGING DATA at the top of the file):
-            1. self.selected.advance()       (your method from step 1)
+            1. self.selected.advance()       (the method from step 1)
             2. self.save()
             3. self.show_detail()
             4. self.refresh_items()
@@ -1865,7 +1865,7 @@ class ProXgressApp:
         """Open the computer's own "choose a file" window, and put the chosen file's path in
         the box. async + await: the app waits for you to pick, without freezing the window.
         (On Linux this needs the zenity program, which Raspberry Pi OS has.)
-        (2026-12-21, Claude) WEB VERSION: a phone's browser never tells the app where a file
+        (2026-12-21) WEB VERSION: a phone's browser never tells the app where a file
         is (path is None), so with_data=True sends the PDF's bytes instead, like photos do.
         They're kept in memory only (self.pdf_upload), never saved on the Pi, and forgotten
         when the pop-up closes. Up to the connection's limit (MESSAGE_LIMIT, 128 MB)."""
@@ -1891,7 +1891,7 @@ class ProXgressApp:
             control.disabled = reading
 
     async def read_pdf(self, e):
-        """The Read PDF button's handler. Runs your preview_import in a thread (see IMPORTING A
+        """The Read PDF button's handler. Runs preview_import in a thread (see IMPORTING A
         PDF at the top of the file), then shows its report, or the error if it raised one."""
         self.set_reading(True)
         self.import_message.value = "Reading the PDF... this can take a minute or two."
@@ -1920,7 +1920,7 @@ class ProXgressApp:
         # (2026-12-13) A re-import can change nothing but reader labels: that still needs applying.
         # .get(key, 0): 0 if the report has no "labels_added" (e.g. a report made by older code).
         labels = report.get("labels_added", 0)
-        # (2026-12-19, Claude) A revised drawing may change details of items already in the
+        # (2026-12-19) A revised drawing may change details of items already in the
         # project. They're listed in the report; this tick box says whether to update them.
         changed = len(report.get("changed", []))
         self.update_changed_box = ft.Checkbox(
@@ -2223,7 +2223,7 @@ class ProXgressApp:
                     raise ValueError(f"no door {values['door']}")
                 self.project.doors[values["door"]].add_device(device)
                 device.door.sync_with_devices()    # (2026-12-13) a new device can change the door's stage
-                # (2026-12-19, Claude) A reader gets the door's standard devices too (door
+                # (2026-12-19) A reader gets the door's standard devices too (door
                 # contact / lock / REX), as on import. save_new_item says what was added.
                 if importer.is_reader(device):
                     self.extra_added = importer.add_standard_devices(self.project, device.door)
@@ -2351,7 +2351,7 @@ class ProXgressApp:
             elif isinstance(item, Camera):
                 self.project.rename_camera(item.item_id, new_id)
             else:
-                # (2026-12-19, Claude) rename_device now handles door devices too, and
+                # (2026-12-19) rename_device now handles door devices too, and
                 # checks the new ID against every device in the project.
                 self.project.rename_device(item.item_id, new_id)
         if isinstance(item, Door):
@@ -2431,7 +2431,7 @@ class ProXgressApp:
         self.refresh_items()
         self.offer_undo(f"{item.name}: {item.stage_name()}", item, old, old_reason)
 
-    # ---------- Move a device (2026-12-19, Claude, at Joseph's request) ----------
+    # ---------- Move a device (2026-12-19) ----------
     def move_dialog(self, e):
         """The device panel's Move button: ask which door to move it to (blank = no door)."""
         device = self.selected
@@ -2496,7 +2496,7 @@ class ProXgressApp:
                                  (its door's list of devices; item.door IS the Door object)
         Nothing to return. isinstance, and item.door is None for a loose device.
         """
-        # (2026-12-19, Claude) One call for every kind now: Project.delete_item does the
+        # (2026-12-19) One call for every kind now: Project.delete_item does the
         # if/elif above (door, camera, loose or door device) and also remembers the ID, so a
         # re-import of the drawing doesn't bring the item back.
         with self.as_me():                     # a door may change stage when its device goes
@@ -2579,7 +2579,7 @@ class ProXgressApp:
 
 
 def show_sign_in(page, folder=storage.DATA_DIR, note=""):
-    """(2026-12-19, Claude, at Joseph's request) The web version's first screen: name and
+    """(2026-12-19) The web version's first screen: name and
     password (see proxgress/users.py). Right -> the app, shared with the other phones.
     5 wrong tries in a row for a name lock it for 5 minutes.
     (2026-12-20) note: why the last sign-in ended (shown under the boxes), or ""."""
@@ -2632,7 +2632,7 @@ def main(page):
         show_sign_in(page)
     else:
         ProXgressApp(page)
-    # (Step 10, Claude) The daily backup, made here and not in __init__: the checks build
+    # (Step 10) The daily backup, made here and not in __init__: the checks build
     # ProXgressApp with a test folder, and must never back up (or touch) the real data/.
     message = backup.auto_backup()
     if message:
@@ -2640,7 +2640,7 @@ def main(page):
 
 
 def raise_message_limit(limit=MESSAGE_LIMIT):
-    """(2026-12-19, Claude) Start the web server with a bigger limit on one message, so a
+    """(2026-12-19) Start the web server with a bigger limit on one message, so a
     big photo from a phone gets through (see MESSAGE_LIMIT). Flet doesn't offer this
     setting, so the web server's settings class (uvicorn.Config) gets it as a default.
     Without it, a photo over 16 MB silently cut that phone off. The desktop window
@@ -2658,7 +2658,7 @@ def raise_message_limit(limit=MESSAGE_LIMIT):
     uvicorn.Config.__init__ = config_with_limit
 
 
-# (2026-12-19, Claude, at Joseph's request) The browser tab icon, the phone's home-screen
+# (2026-12-19) The browser tab icon, the phone's home-screen
 # icon and its name ("ProXgress", not "Flet") come from assets/: favicon.png, icons/ and
 # manifest.json. Flet looks there first, before its own web files. The icons are "PX":
 # a white P and the brand-red X, on the app's dark background.

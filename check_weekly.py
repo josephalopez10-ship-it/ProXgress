@@ -1,4 +1,4 @@
-"""Checks for the weekly report (2026-12-19, written by Claude at Joseph's request):
+"""Checks for the weekly report (2026-12-19):
 reports.weekly_rows / newly_constrained / export_weekly_xlsx, and main.py's "17) Weekly report".
 Run from the ProXgress folder:   python check_weekly.py
 

@@ -1,7 +1,7 @@
 """Checks for item names (step 7) and the terminal tidy-ups of 2026-12-19.
 Run from the ProXgress folder:   python check_names.py
 
-(This was check_cad.py. CAD IDs were removed on 2026-12-19 at Joseph's request; the checks
+(This was check_cad.py. CAD IDs were removed on 2026-12-19; the checks
 about names, search, find_item and the CSV that still apply were kept here, rewritten to
 use reader labels, which is how doors are named now.)
 

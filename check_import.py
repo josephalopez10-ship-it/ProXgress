@@ -300,7 +300,7 @@ check("nothing skipped -> no extra lines", lambda: importer.format_report(import
       ["Doors added: 0", "Devices added: 0", "Cameras added: 1", "Duplicates skipped: 0",
        "Added without a door: 0"])
 
-print("\n--- checking rows (2026-12-19, written by Claude) ---")
+print("\n--- checking rows (2026-12-19) ---")
 NO_ID = ac_row("D7", "CARD READER", "")                     # no device ID
 NO_TYPE = ac_row("D7", "", "070")                           # no device type
 NO_BOARD = ["ALARM", "TST1", "MDF", "MDF.E1", "IDF2", "", "D7", "DOOR CONTACT", "X", "071",
